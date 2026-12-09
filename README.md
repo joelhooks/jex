@@ -191,6 +191,68 @@ For manual provisioning profiles (or CI/OTA signing), pass `HEX_CODE_SIGN_STYLE=
 
 ---
 
+## Maintaining your own fork & tracking upstream Hex
+
+Jex is designed to be forked and maintained as a personal iOS keyboard build. Because Jex only touches `ios/` (plus `scripts/audit-ios-privacy.py` and docs) and preserves upstream `anomalyco/hex`'s full commit history, pulling upstream improvements is straightforward.
+
+### 1. Set up your personal fork and remotes
+
+If you want to commit your own Apple Developer Team ID, bundle IDs, and signing profiles, keep your personal fork **private** (or keep signing values out of Git by passing them on the `xcodebuild` command line).
+
+Upstream Hex uses **`dev`** as its default branch (there is no `main` upstream). Configure remotes so you can pull from both upstream Hex and Jex:
+
+```sh
+git remote add upstream https://github.com/anomalyco/hex.git
+git remote add jex https://github.com/joelhooks/jex.git   # if you forked into your own repo
+git fetch upstream
+```
+
+### 2. Monitor upstream `anomalyco/hex`
+
+Check what changed in iOS since your last merge:
+
+```sh
+git fetch upstream
+git log --oneline HEAD..upstream/dev -- ios/
+```
+
+You can also watch [anomalyco/hex releases](https://github.com/anomalyco/hex/releases) and `docs/releases/` for major dictation, FluidAudio, or keyboard updates.
+
+### 3. Merge upstream updates cleanly
+
+Merge on a branch so you can test and benchmark before updating `main`:
+
+```sh
+git checkout -b sync/upstream-$(date +%Y%m%d)
+git merge upstream/dev
+```
+
+Typical conflict hotspots to check during a merge:
+
+- **`ios/project.yml`** — keep the parameterized signing variables (`HEX_BUNDLE_ID_PREFIX`, `HEX_CODE_SIGN_STYLE`), the optional `NeuralLM/jex-lm.bin` resource on both `HEXMobile` and `HEXKeyboard`, and `SWIFT_VERSION: 5.0` on `HEXMobileTests`.
+- **`ios/HEXMobile/Settings/ExperimentsSettingsPage.swift` & `ios/HEXShared/RetiredLabs.swift`** — decide whether to expose new upstream Labs switches or retire them in `RetiredLabs`.
+- **`ios/HEXShared/FullKeyboard/TypingDecoder.swift` & `AutocorrectEngine*.swift`** — preserve `ContextLanguageModel` blending and the protected-field literal fence (credential, email, OTP, and card fields must stay literal before any scorer runs).
+- **`ios/HEXMobile/Localizable.xcstrings`** — update any new user-facing `"Hex"` strings to `"Jex"`.
+
+### 4. Verify before installing on your phone
+
+Run these checks after every upstream merge or Gboard pack refresh:
+
+1. **Branding check:** `python3 ios/scripts/check-jex-name.py source ios` (fails if any user-facing `"Hex"` string slipped in).
+2. **Project gen + unit tests:**
+   ```sh
+   cd ios && xcodegen generate
+   xcodebuild test -project HEXMobile.xcodeproj -scheme HEXMobile -destination "id=<SIM_UDID>"
+   ```
+3. **Typing accuracy A/B:** run `ios/scripts/typing-gate.py` with `TEST_RUNNER_SWIFT_DETERMINISTIC_HASHING=1` and compare before vs. after (and `TEST_RUNNER_JEX_NEURAL_LM=0` vs. `1`). Upstream typing-model changes can occasionally regress accuracy when combined with `jex-lm.bin`, so measure before adopting them.
+4. **On-device smoke test:** install on your iPhone and verify space-bar cursor movement (left/right and up/down at paragraph edges), the Passwords chip on email/login fields, voice dictation, and Full Access.
+
+### 5. Refreshing the Gboard language pack later
+
+Google periodically updates the `en-840` dictionary pack inside newer Gboard Android APKs. To refresh `jex-lm.bin`, re-run [Step 3](#3-optional-neural-language-model-jex-lmbin) on a newer signed Gboard APK, confirm sample predictions with `--check`, and run `ios/scripts/typing-gate.py` to make sure the new weights improve (or at least don't regress) word error rate before rebuilding.
+
+---
+
 ## Documentation & upstream Hex
 
 - iOS architecture, keyboard behavior, dictation, build/test, and verification docs live in [`ios/README.md`](ios/README.md) and [`ios/docs/`](ios/docs/).
