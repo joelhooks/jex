@@ -21,6 +21,8 @@ final class FullKeyboardEngineTests: XCTestCase {
     override func setUp() async throws {
         runningSystemMajorVersion = KeyboardLanguage.systemMajorVersion
         KeyboardLanguage.systemMajorVersion = 27
+        // These tests pin Apple's own long presses and space bar; Jex's hints have their own.
+        KeyboardHints.isEnabled = false
         suiteName = "FullKeyboardEngineTests-\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)!
         target = FixtureTextTarget()
@@ -34,6 +36,7 @@ final class FullKeyboardEngineTests: XCTestCase {
 
     override func tearDown() async throws {
         KeyboardLanguage.systemMajorVersion = runningSystemMajorVersion
+        KeyboardHints.isEnabled = true
         defaults.removePersistentDomain(forName: suiteName)
     }
 

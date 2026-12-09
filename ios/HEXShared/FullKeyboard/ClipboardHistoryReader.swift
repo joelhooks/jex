@@ -74,7 +74,7 @@ final class ClipboardHistoryReader {
     /// main thread. Passing `force: true` re-reads the current `changeCount` (for the manual
     /// Refresh / Read clipboard button inside the panel).
     func checkIfChanged(force: Bool = false) {
-        guard settings.isEnabled, hasFullAccess(), !isSensitiveField() else { return }
+        guard settings.isEnabled, !settings.isIncognito, hasFullAccess(), !isSensitiveField() else { return }
 
         let pasteboard = UIPasteboard.general
         let changeCount = pasteboard.changeCount
@@ -149,7 +149,7 @@ final class ClipboardHistoryReader {
         inFlightChangeCount = nil
         isReading = false
 
-        guard settings.isEnabled, hasFullAccess() else {
+        guard settings.isEnabled, !settings.isIncognito, hasFullAccess() else {
             onStateChange?()
             return
         }

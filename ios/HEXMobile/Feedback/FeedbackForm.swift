@@ -298,8 +298,8 @@ struct FeedbackForm: View {
     /// The form's promise, in plain words: what goes out, to whom, and only on Send.
     private var whatIsSent: String {
         draft.anonymous
-            ? String(localized: "When you tap Send, Hex sends your message, the pictures above, Hex's version and the language and speech model it dictates with, your iPhone's model, iOS version and language, and the screen you opened this from to Anomaly's feedback inbox. Nothing you dictate or type elsewhere is sent.")
-            : String(localized: "When you tap Send, Hex sends your message, the pictures above, your email, Hex's version and the language and speech model it dictates with, your iPhone's model, iOS version and language, the screen you opened this from, and a random install ID that keeps your reports together, to Anomaly's feedback inbox. Nothing you dictate or type elsewhere is sent.")
+            ? String(localized: "When you tap Send, Jex sends your message, the pictures above, Jex's version and the language and speech model it dictates with, your iPhone's model, iOS version and language, and the screen you opened this from to Anomaly's feedback inbox. Nothing you dictate or type elsewhere is sent.")
+            : String(localized: "When you tap Send, Jex sends your message, the pictures above, your email, Jex's version and the language and speech model it dictates with, your iPhone's model, iOS version and language, the screen you opened this from, and a random install ID that keeps your reports together, to Anomaly's feedback inbox. Nothing you dictate or type elsewhere is sent.")
     }
 
     private var shownProblem: String? {
@@ -320,7 +320,7 @@ struct FeedbackForm: View {
         case .tooLarge: String(localized: "That's too large to send. Remove a picture, or add a smaller one, and try again.")
         case .unsupportedImage: String(localized: "One of the pictures couldn't be read. Remove it and try again.")
         case .tryLater: String(localized: "Too many reports right now. Try again in a little while.")
-        case .unavailable: String(localized: "Feedback is unavailable in this version of Hex.")
+        case .unavailable: String(localized: "Feedback is unavailable in this version of Jex.")
         case .other: String(localized: "Couldn't send your feedback. Try again in a little while.")
         }
     }
@@ -372,10 +372,10 @@ struct FeedbackForm: View {
     private func thanks(number: Int, emailPending: Bool, email: String) -> some View {
         FeedbackHeader(title: String(localized: "Thanks for your feedback"), close: { dismiss() })
         Text(emailPending
-            ? String(localized: "It's with the Hex team. If they reply, you'll get an email at \(email), and you'll need to confirm your address once from that email. Nothing has been emailed yet.")
+            ? String(localized: "It's with the Jex team. If they reply, you'll get an email at \(email), and you'll need to confirm your address once from that email. Nothing has been emailed yet.")
             : draft.anonymous
-                ? String(localized: "It's with the Hex team. It was sent anonymously, so it can't be answered.")
-                : String(localized: "It's with the Hex team."))
+                ? String(localized: "It's with the Jex team. It was sent anonymously, so it can't be answered.")
+                : String(localized: "It's with the Jex team."))
             .font(.body)
             .foregroundStyle(HexTheme.textMuted)
             .fixedSize(horizontal: false, vertical: true)

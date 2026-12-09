@@ -104,6 +104,9 @@ final class LearnedWordsStore {
 
     /// Records an explicit keep (via `"quoted"` chip or Backspace-revert). The first keep persists the word.
     func recordExplicitKeep(_ raw: String) {
+        // Jex: Incognito: the word is still left alone this session (`suppressedInSession`), but
+        // nothing is kept.
+        guard !KeyboardIncognito.isOn(in: defaults) else { return }
         dropIfErased()
         let key = raw.lowercased()
         guard key.count >= 2, key.count <= 40 else { return }
@@ -124,7 +127,8 @@ final class LearnedWordsStore {
     /// once a session, however often it is typed in it. True when that made it a learned word.
     @discardableResult
     func recordStood(_ raw: String) -> Bool {
-        guard countsStanding(raw) else { return false }
+        // Jex: Incognito counts nothing toward a learned word.
+        guard !KeyboardIncognito.isOn(in: defaults), countsStanding(raw) else { return false }
         let key = raw.lowercased()
         counted.insert(key)
         readPending()
@@ -148,6 +152,7 @@ final class LearnedWordsStore {
     }
 
     func learn(_ raw: String) {
+        guard !KeyboardIncognito.isOn(in: defaults) else { return }
         dropIfErased()
         let key = raw.lowercased()
         guard !key.isEmpty, !wordSet.contains(key) else { return }

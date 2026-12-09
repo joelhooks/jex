@@ -22,6 +22,7 @@ final class TwoThumbSelectionTests: XCTestCase {
         engine = FullKeyboardEngine(suggestionExecution: .immediate, target: target, autocorrect: ac)
         engine.width = 393
         engine.clock = { [unowned self] in self.now }
+        engine.trackpad2D = true
         engine.configureForField()
     }
 
@@ -543,6 +544,7 @@ final class TwoThumbSelectionUTF16Tests: XCTestCase {
         engine = FullKeyboardEngine(suggestionExecution: .immediate, target: target, autocorrect: AutocorrectEngine(learnedWords: LearnedWordsStore(defaults: defaults)))
         engine.width = 393
         engine.clock = { [unowned self] in self.now }
+        engine.trackpad2D = true
         engine.configureForField()
     }
 
@@ -628,6 +630,7 @@ final class TwoThumbSelectionUTF16Tests: XCTestCase {
     private func typewriterEngine(_ target: KeyboardTextTarget) -> FullKeyboardEngine {
         let engine = FullKeyboardEngine(suggestionExecution: .immediate, target: target, autocorrect: AutocorrectEngine(learnedWords: LearnedWordsStore(defaults: defaults)))
         engine.width = 393
+        engine.trackpad2D = true
         engine.configureForField()
         return engine
     }

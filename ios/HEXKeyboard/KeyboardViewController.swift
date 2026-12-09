@@ -86,7 +86,7 @@ final class KeyboardViewController: UIInputViewController {
     private lazy var barHaptics = UIImpactFeedbackGenerator(style: FullKeyboardView.keyTickStyle(hapticStrength))
     private var barCoreHaptics: CoreHapticsKeyTickDriver?
     /// Settings › Labs › Steadier key haptics as of the last bridge sync.
-    private var usesCoreHapticsKeyTicks = true
+    private var usesCoreHapticsKeyTicks = false
     /// Settings › Keyboard › Strength as of the last bridge sync.
     private var hapticStrength = KeyHapticStrength.light {
         didSet {
@@ -142,6 +142,7 @@ final class KeyboardViewController: UIInputViewController {
         reportFullAccess(force: true)
         // Before any typing log starts: the keyboard may update before Hex is opened.
         TypingLogSettings().turnOffOnce()
+        RetiredLabs.applyOnce()
         KeyboardLocalDictation.allowHapticsWhileRecording()
         _ = Self.hostLeaveObserver
         configureView()
@@ -380,6 +381,8 @@ final class KeyboardViewController: UIInputViewController {
     override func selectionDidChange(_ textInput: UITextInput?) {
         super.selectionDidChange(textInput)
         fullKeyboard?.engine.commitHangulIfHostMoved()
+        // The host following the space bar's cursor (`SpaceCursor`), if it says so here first.
+        _ = fullKeyboard?.engine.spaceCursorHostChanged()
     }
 
     // MARK: - Record typing logs
@@ -532,7 +535,7 @@ final class KeyboardViewController: UIInputViewController {
     /// Dictations are followed only while Learn how I type is on, in text and web search
     /// fields that allow autocorrect.
     private var learnsFromDictation: Bool {
-        guard TypingJournalSettings().isEnabled,
+        guard TypingJournalSettings().isEnabled, !KeyboardIncognito.isOn(),
               case .keys(let kind, _) = KeyboardFieldRouting.route(for: textDocumentProxy.keyboardType)
         else { return false }
         return TypingJournal.allows(field: kind, target: documentTarget)
@@ -1202,8 +1205,7 @@ final class KeyboardViewController: UIInputViewController {
         let sensitive = ClipboardPrivacy.isSensitiveField(
             isSecureTextEntry: textDocumentProxy.isSecureTextEntry,
             textContentType: textDocumentProxy.textContentType,
-            keyboardType: textDocumentProxy.keyboardType,
-            autocorrectionType: textDocumentProxy.autocorrectionType
+            keyboardType: textDocumentProxy.keyboardType
         )
         guard !sensitive else { return }
         ClipboardHistoryStore.shared.addDictation(text)
@@ -1322,7 +1324,7 @@ final class KeyboardViewController: UIInputViewController {
             let change: String = switch reason {
             case nil: "dictating in the keyboard"
             case .speechModel, .languageUnavailable: "speech model missing here, Dictate says so"
-            case .memory, .openedHex: "short of memory, Dictate says so with Open Hex"
+            case .memory, .openedHex: "short of memory, Dictate says so with Open Jex"
             }
             KeyboardProbeLog.shared.write("\(change) \(KeyboardProbeLog.memory())")
         }

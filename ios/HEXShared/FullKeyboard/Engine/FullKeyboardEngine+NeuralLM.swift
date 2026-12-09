@@ -59,7 +59,7 @@ extension FullKeyboardEngine {
     /// typing model for its language to offer the words. Never a secure field, nor one Learn
     /// how I type keeps out of (`TypingJournal.allows`).
     var allowsTypingLM: Bool {
-        autocorrect.isEnabled && target.isSecureTextEntry != true
+        autocorrect.isEnabled && !needsLiteralText
             && TypingJournal.allows(field: field, target: target)
             && (autocorrect.decoder != nil || autocorrect.contextModel != nil)
     }

@@ -1,7 +1,9 @@
 import UIKit
 
-/// The space bar's trackpad, as Apple's moves it (`TrackpadCursor`): held, it moves the cursor
-/// through the text in two dimensions, faster the faster the finger.
+/// The space bar held moves the cursor. By default as Jex's `SpaceCursor` does: a character per
+/// fixed distance along, a line per fixed distance up or down, one move at a time to the host. With Settings › Labs › 2D
+/// trackpad (`trackpad2D`), as Apple's moves it (`TrackpadCursor`): through the text in two
+/// dimensions, faster the faster the finger.
 @MainActor
 extension FullKeyboardEngine {
     /// Whether the space bar's trackpad is moving the cursor now.
@@ -30,6 +32,13 @@ extension FullKeyboardEngine {
             return true
         }
         guard touch.isTrackpad else { return false }
+        if var cursor = touch.spaceCursor {
+            let now = time ?? clock()
+            cursor.move(to: point, at: now)
+            touch.spaceCursor = cursor
+            sendSpaceCursor(&touch, at: now)
+            return true
+        }
         let offset = trackpadStep(&touch, to: point, time: time ?? clock())
         moveCursor(&touch, id: id, by: offset)
         return true
@@ -40,16 +49,24 @@ extension FullKeyboardEngine {
         commitHangulComposition()
         let startTime = time ?? clock()
         touch.isTrackpad = true
-        touch.trackpadPath = [TrackpadCursor.Sample(time: startTime, point: touch.point)]
-        touch.trackpad = TrackpadCursor.State(
-            before: target.documentContextBeforeInput,
-            after: target.documentContextAfterInput,
-            hasText: target.hasText,
-            hapticsEnabled: trackpadSelectionState.hapticsEnabled,
-            wrapWidth: TrackpadCursor.wrapWidth(forWidth: width),
-            lineHeight: Self.trackpadFont().lineHeight,
-            width: Self.trackpadWidth
-        )
+        if trackpad2D {
+            touch.trackpadPath = [TrackpadCursor.Sample(time: startTime, point: touch.point)]
+            touch.trackpad = TrackpadCursor.State(
+                before: target.documentContextBeforeInput,
+                after: target.documentContextAfterInput,
+                hasText: target.hasText,
+                hapticsEnabled: trackpadSelectionState.hapticsEnabled,
+                wrapWidth: TrackpadCursor.wrapWidth(forWidth: width),
+                lineHeight: Self.trackpadFont().lineHeight,
+                width: Self.trackpadWidth
+            )
+        } else {
+            touch.spaceCursor = SpaceCursor(
+                x: touch.point.x, y: touch.point.y, time: startTime,
+                rowLength: Self.spaceCursorRowLength(forWidth: width),
+                scale: spaceCursorSpeed.scale
+            )
+        }
         trackpadUpdated(touch, id: id, started: true)
         var fields = [TypingLogField("id", .int(id))]
         if hold { fields.append(TypingLogField("hold", .bool(true))) }
@@ -108,6 +125,10 @@ extension FullKeyboardEngine {
     /// `movingCursor` false settles the state without moving the host: the two-thumb
     /// selection has taken over the anchor the host should stay on.
     func liftTrackpad(_ touch: inout ActiveTouch, movingCursor: Bool = true) {
+        if touch.spaceCursor != nil {
+            liftSpaceCursor(&touch, movingCursor: movingCursor)
+            return
+        }
         guard var state = touch.trackpad else { return }
         let offset = state.settle(at: clock(), lifting: true)
         touch.trackpad = state
@@ -127,6 +148,122 @@ extension FullKeyboardEngine {
         touch.trackpadOffset += offset
         typingLog?.edit("cursor", [TypingLogField("offset", .int(offset))])
     }
+
+    // MARK: - Jex's space-bar cursor (`SpaceCursor`)
+
+    /// Sends the host what the finger owes it, unless a move is still on its way: one in flight
+    /// at most, so each lands from where the last one put the cursor.
+    private func sendSpaceCursor(_ touch: inout ActiveTouch, at time: TimeInterval, force: Bool = false) {
+        guard var cursor = touch.spaceCursor, cursor.hasWork,
+              force || !cursor.isWaiting(at: time) else { return }
+        let offset = cursor.takeMove(
+            at: time,
+            before: target.documentContextBeforeInput,
+            after: target.documentContextAfterInput,
+            force: force
+        )
+        touch.spaceCursor = cursor
+        touch.trackpadOffset = cursor.sentUnits
+        guard let offset else { return }
+        spaceCursorMoved(by: offset)
+    }
+
+    /// `trackpadMovedCursor` for one step: what the keys knew of the text by the old cursor no
+    /// longer holds. No suggestions or capitals worked out, and nothing logged, per step: once
+    /// the finger lifts (`liftSpaceCursor`).
+    private func spaceCursorMoved(by offset: Int) {
+        commitHangulComposition()
+        forgetTypingContext()
+        tokenTaps.removeAll()
+        finishedWord = nil
+        retroactiveRepair.cursorMoved()
+        adaptiveTouch?.forget()
+        suggestionSpaceBefore = nil
+        target.adjustTextPosition(byCharacterOffset: offset)
+    }
+
+    /// The host changed while the space bar moves the cursor: its answer to the last move, so
+    /// the next can go. True when that's what it was.
+    func spaceCursorHostChanged() -> Bool {
+        guard let (id, found) = touches.first(where: { $0.value.spaceCursor != nil }) else { return liftedSpaceCursorHostChanged() }
+        var touch = found
+        touch.spaceCursor?.hostChanged(before: target.documentContextBeforeInput, after: target.documentContextAfterInput)
+        sendSpaceCursor(&touch, at: clock())
+        touches[id] = touch
+        return true
+    }
+
+    /// A second thumb lands while Jex's space bar moves the cursor: the cursor goes where the
+    /// finger has it, and the selection starts from the text around it, as the 2D trackpad's.
+    func spaceCursorSelectionBase(_ touch: inout ActiveTouch, id: Int) -> TrackpadCursor.State? {
+        guard touch.spaceCursor != nil else { return nil }
+        sendSpaceCursor(&touch, at: clock(), force: true)
+        touch.spaceCursor = nil
+        touches[id] = touch
+        return TrackpadCursor.State(
+            before: target.documentContextBeforeInput,
+            after: target.documentContextAfterInput,
+            hasText: target.hasText,
+            hapticsEnabled: trackpadSelectionState.hapticsEnabled,
+            wrapWidth: TrackpadCursor.wrapWidth(forWidth: width),
+            lineHeight: Self.trackpadFont().lineHeight,
+            width: Self.trackpadWidth
+        )
+    }
+
+    private func liftSpaceCursor(_ touch: inout ActiveTouch, movingCursor: Bool) {
+        if movingCursor {
+            sendSpaceCursor(&touch, at: clock(), force: true)
+            // A line move goes a step per answer from the host: the rest follows them.
+            if let cursor = touch.spaceCursor, cursor.hasLineWork { liftedSpaceCursor = cursor }
+        }
+        touch.spaceCursor = nil
+        if touch.trackpadOffset != 0 {
+            typingLog?.edit("cursor", [TypingLogField("offset", .int(touch.trackpadOffset))])
+        }
+        autocorrect.hostDidChange(beforeInput: typingContext)
+        refreshAutoCapitalization()
+        refreshSuggestions()
+    }
+
+    /// The host answered a move the lifted finger's line move sent: the next step goes, and
+    /// once there's none, the keys catch up with where the cursor is.
+    private func liftedSpaceCursorHostChanged() -> Bool {
+        guard var cursor = liftedSpaceCursor else { return false }
+        let before = target.documentContextBeforeInput, after = target.documentContextAfterInput
+        cursor.hostChanged(before: before, after: after)
+        let offset = cursor.isWaiting(at: clock()) ? nil : cursor.takeMove(at: clock(), before: before, after: after, force: true)
+        if let offset {
+            spaceCursorMoved(by: offset)
+            if offset != 0 { typingLog?.edit("cursor", [TypingLogField("offset", .int(offset))]) }
+        }
+        guard cursor.hasLineWork || cursor.isWaiting(at: clock()) else {
+            liftedSpaceCursor = nil
+            autocorrect.hostDidChange(beforeInput: typingContext)
+            refreshAutoCapitalization()
+            refreshSuggestions()
+            return true
+        }
+        liftedSpaceCursor = cursor
+        return true
+    }
+
+    /// Characters a wrapped row of body text is taken to hold: what a line up or down inside a
+    /// long paragraph moves (`SpaceCursorLines`). A guess; the host's real wrap can't be seen.
+    static func spaceCursorRowLength(forWidth width: CGFloat) -> Int {
+        let font = trackpadFont()
+        let sample = "the quick brown fox jumps over the lazy dog, then naps in the warm sun." as NSString
+        let average = sample.size(withAttributes: [.font: font]).width / CGFloat(sample.length)
+        return max(12, Int(((max(width, 200) - spaceCursorFieldInset) / max(average, 1)).rounded()))
+    }
+
+    /// The width a field's wrapped text loses to the keyboard's width. A Messages field's text
+    /// is about 132 pt narrower than the keyboard (34 characters a row on a 402 pt phone), a
+    /// full-width Notes or Mail field's about 42 (47 characters). A row of `n` characters lands
+    /// a line up or down on the next row in `n` of a row's columns when the field's rows are
+    /// longer, and `2R - n` of `R` when they're shorter, so the middle that does as well in
+    /// both (about 80%) is their harmonic mean, 94 pt less than the keyboard: 40 characters.
+    static let spaceCursorFieldInset: CGFloat = 94
 
     private static var trackpadWidths: (font: UIFont, widths: [Character: CGFloat]) = (.systemFont(ofSize: 17), [:])
 

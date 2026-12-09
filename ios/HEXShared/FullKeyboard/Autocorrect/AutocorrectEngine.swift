@@ -110,6 +110,9 @@ final class AutocorrectEngine {
     /// Spatial autocorrect is on): English chooses between words the same letters spell with
     /// and without an apostrophe by the words around them (`contextChoice`). Nil without one.
     var contextModel: TypingDecoderModel?
+    /// Jex: the neural language model, for English: spatial autocorrect scores words after the
+    /// whole sentence so far with it, and the strip's next words come from it. Nil without one.
+    var contextLM: ContextLanguageModel? = ContextLanguageModel.bundled
     /// The letter keys for `decoder`, from the current layout.
     var decoderKeys: TypingDecoder.Keys? {
         didSet { partner?.decoderKeys = decoderKeys }
@@ -638,7 +641,12 @@ final class AutocorrectEngine {
             guard let finished = Self.currentToken(in: String(before)) else { return [] }
             let previous = finished.lowercased()
             var words: [String] = []
-            if let model = predictionModel, model.language == language.rawValue {
+            // Jex: the neural model's likeliest words after the whole sentence so far.
+            if let lm = contextLM, language.rawValue == "en" {
+                let sentence = ContextLanguageModel.sentenceWords(String(before), dropsLast: false)
+                words = lm.nextWords(after: sentence, count: 5, allowing: { mayOffer($0, after: previous) })
+            }
+            if words.isEmpty, let model = predictionModel, model.language == language.rawValue {
                 words = model.nextWords(after: previous, allowing: { mayOffer($0, after: previous) })
             }
             // Fewer than three from the model: the language's commonest words fill the rest,
@@ -1239,10 +1247,11 @@ final class AutocorrectEngine {
     /// value snapshots and immutable mmap models.
     func suggestionSearch(token: String, before: String?, predictionModel: TypingDecoderModel?) -> SuggestionSearch {
         syncUserWords()
+        let previous = Self.previousWord(before ?? "", token: token)
         var search = SuggestionSearch(
             decoder: decoder?.model.language == language.rawValue ? decoder : nil,
             keys: decoderKeys, baseline: decoderBaselineKeys, taps: decoderTaps ?? [],
-            token: token, previous: Self.previousWord(before ?? "", token: token),
+            token: token, previous: previous,
             valid: knowsAsTyped(token) || properNoun(for: token) != nil,
             needsPartnerDecision: workingPartner?.knowsAsTyped(token) == true,
             vocabularySpellings: Set(Self.vocabularyWords(vocabulary) + learning.dictationWords.filter { mayOffer($0) }),
@@ -1250,7 +1259,12 @@ final class AutocorrectEngine {
             offensive: offensiveWords, swearing: allowsSwearing,
             ownTerms: lexiconTerms + Array(lexiconShortcuts.values)
         )
-        search.decoder?.neural = neuralSnapshot(before: before, token: token)
+        // A ready upstream snapshot replaces, rather than stacks with, Jex’s tap LM.
+        let snapshot = neuralSnapshot(before: before, token: token)
+        search.decoder?.neural = snapshot
+        if snapshot == nil, let model = search.decoder?.model {
+            search.decoder?.jexNeural = neuralContext(before: before ?? "", previous: previous, model: model)
+        }
         search.decoder?.recordsNeuralDiagnostic = recordsNeuralDiagnostic
         return search
     }

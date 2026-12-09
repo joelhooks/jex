@@ -27,7 +27,7 @@ actor CohereNanoTranscriber: LocalTranscribing {
 
     static let name = DictationEngine.cohereNano.displayName
     nonisolated static var setAsideMessage: String {
-        String(localized: "Hex closed while getting the 14-language speech model ready, likely short of memory.")
+        String(localized: "Jex closed while getting the 14-language speech model ready, likely short of memory.")
     }
     static let loadGuardModel = "cohereNano"
     static let compileRecordKey = "cohereNano.compiledForSystem"

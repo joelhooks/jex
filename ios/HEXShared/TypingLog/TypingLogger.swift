@@ -17,8 +17,12 @@ final class TypingLogger {
     private static var shared: TypingLogger?
 
     /// The one logger this process writes while the experiment is on; nil while it is off.
-    static func sharedIfEnabled(settings: TypingLogSettings = TypingLogSettings()) -> TypingLogger? {
-        guard settings.isEnabled else {
+    /// Settings › Keyboard › Incognito counts as off.
+    static func sharedIfEnabled(
+        settings: TypingLogSettings = TypingLogSettings(),
+        incognito: Bool = KeyboardIncognito.isOn()
+    ) -> TypingLogger? {
+        guard settings.isEnabled, !incognito else {
             shared?.endSession(reason: "disabled")
             shared = nil
             return nil

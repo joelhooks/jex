@@ -137,6 +137,7 @@ extension FullKeyboardEngineTests {
         var steps: [Int] = []
         engine.onLanguageSwipe = { steps.append($0) }
         engine.switchesLanguage = true
+        engine.trackpad2D = true
         type("hi")
         let start = point(.space)
         func slide(_ id: Int, by dx: CGFloat) {

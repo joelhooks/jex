@@ -6,7 +6,7 @@ import Foundation
 /// a row (or a load that found too little memory), the model is set aside for a day and only
 /// for this build, so Hex picks another engine instead.
 nonisolated struct ParakeetLoadGuard {
-    static let message = String(localized: "Hex closed while loading the speech model. Close other apps, then tap Set up.")
+    static let message = String(localized: "Jex closed while loading the speech model. Close other apps, then tap Set up.")
     /// How long a set-aside load stays set aside.
     static let setAsideDuration: TimeInterval = 24 * 60 * 60
 

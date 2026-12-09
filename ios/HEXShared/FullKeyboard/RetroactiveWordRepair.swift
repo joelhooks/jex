@@ -138,7 +138,7 @@ enum RetroactiveWordRepair {
 
         guard let costs = TypingDecoder.tapCostMatrix(
             taps: taps, model: model, keys: keys, parameters: parameters,
-            gaussians: SwipeDecoder.KeyGaussians.bundled(model.language)
+            gaussians: nil // Jex: the decoder's tap costs, as TypingDecoder reads them
         ) else { return [] }
 
         var litSpatial = 0.0

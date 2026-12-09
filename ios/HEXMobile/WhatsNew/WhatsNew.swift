@@ -53,7 +53,7 @@ enum WhatsNew {
                 picture: "languages",
                 title: "Dutch, Swedish and Slovak",
                 detail: "Add one in Keyboard › Languages to type with its own letters, like å, ä and ö.",
-                pictureLabel: "Hex's Swedish keyboard, with the keys å, ä and ö."
+                pictureLabel: "Jex's Swedish keyboard, with the keys å, ä and ö."
             ),
             WhatsNewItem(
                 picture: "emoji",
@@ -64,7 +64,7 @@ enum WhatsNew {
             WhatsNewItem(
                 picture: "replacements",
                 title: "Word replacements",
-                detail: "In Dictation › Custom vocabulary, tell Hex to write “GitHub” when it hears “jet hub”, and share your list as a file.",
+                detail: "In Dictation › Custom vocabulary, tell Jex to write “GitHub” when it hears “jet hub”, and share your list as a file.",
                 pictureLabel: "Word replacements, with “jet hub” written as “GitHub”."
             ),
             WhatsNewItem(
@@ -77,7 +77,7 @@ enum WhatsNew {
                 picture: "key-colors",
                 title: "Key colors",
                 detail: "Turn on Key colors in Labs, which used to be Experiments, and pick a color for the keys.",
-                pictureLabel: "Hex's keyboard with burgundy keys."
+                pictureLabel: "Jex's keyboard with burgundy keys."
             ),
             WhatsNewItem(
                 picture: "feedback",

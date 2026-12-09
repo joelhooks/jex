@@ -56,6 +56,10 @@ struct FullKeyboardPalette: Equatable {
         return colors.hasDarkLabels ? Self.rgb(0x525763) : UIColor(white: 1, alpha: 0.7)
     }
 
+    /// Jex's Gboard-style key hints (`KeyboardHints`): on Automatic's dark keys, white at 0.66
+    /// (0.64 of the way from the keycap to white); on themes and light keys, the space bar's muted ink.
+    var keyHint: UIColor { colors == nil && isDark ? UIColor(white: 1, alpha: 0.66) : keyTextMuted }
+
     /// Unified iOS 26 Liquid Glass keycap fill across letters and modifiers:
     /// `white @ 0.16` composites to `(61,61,63)` on dark `(23,24,26)` and `(94,94,96)` on dark-field `(64,64,66)`.
     var keyFill: UIColor { colors?.keyFill ?? (isDark ? UIColor(white: 1, alpha: 0.16) : .white) }

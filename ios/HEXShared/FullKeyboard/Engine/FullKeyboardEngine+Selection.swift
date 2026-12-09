@@ -31,7 +31,7 @@ extension FullKeyboardEngine {
         guard startsTwoThumbSelection,
               let spaceID = touches.first(where: { $0.value.isTrackpad })?.key,
               var space = touches[spaceID],
-              var base = space.trackpad else { return }
+              var base = space.trackpad ?? spaceCursorSelectionBase(&space, id: spaceID) else { return }
         let time = clock()
         // Settle the trackpad as its lift would: if that moves the cursor, the host follows
         // it, so the selection's anchor is where the host's cursor really is.

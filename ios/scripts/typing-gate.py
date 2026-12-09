@@ -45,6 +45,8 @@ import unicodedata
 IOS = Path(__file__).resolve().parents[1]
 BENCH = IOS.parent / 'android/benchmark/typing'
 MODELS = IOS / 'HEXKeyboard/TypingModel'
+# HEX_GATE_HELD_OUT: another held-out directory in the same format (scripts/make-noisy-set.py).
+HELD_OUT = Path(os.environ.get('HEX_GATE_HELD_OUT') or BENCH / 'held-out')
 ANDROID_MODELS = IOS.parent / 'android/app/src/main/assets/typing'
 LANGUAGES = ['en', 'es', 'de', 'fr', 'it', 'nb', 'pl']
 ROW_Y, SPACE = [66.5, 122.5, 178.5], [64.76, 212.0, 238.34, 45.0]
@@ -113,7 +115,7 @@ def prepare(out, langs):
     items, geo = [], {}
     for lang in langs:
         keys = geo[lang] = geometry(lang)
-        with gzip.open(BENCH / 'held-out' / (lang + '.tsv.gz'), 'rt', encoding='utf-8') as f:
+        with gzip.open(HELD_OUT / (lang + '.tsv.gz'), 'rt', encoding='utf-8') as f:
             rows = [line.rstrip('\n').split('\t') for line in f]
         mapping = maps[lang]
         holds = {c: s['hold'] if isinstance(s, dict) else s for c, s in mapping.items()}
@@ -127,7 +129,7 @@ def prepare(out, langs):
             taps, want = centred(text + ' ', keys, holds, lang)
             items.append(dict(id=f'{lang}-clean-{n}', set='clean', language=lang, taps=taps, want=want, reference=text))
         accents = [text for _, _, text, _, _ in rows if text != text.translate(shifted)][:500]
-        extra = BENCH / 'held-out' / f'accent-{lang}.tsv'
+        extra = HELD_OUT / f'accent-{lang}.tsv'
         if extra.exists():
             accents += [row.split('\t')[2] for row in extra.read_text(encoding='utf-8').splitlines()]
         for n, text in enumerate(accents):
@@ -299,7 +301,12 @@ def run(out, langs, destination):
         with log.open('w') as f:
             code = subprocess.call(['xcodebuild', 'test', '-project', str(IOS / 'HEXMobile.xcodeproj'), '-scheme', 'HEXMobile',
                                     '-destination', destination, '-only-testing:HEXMobileTests/TypingGateReplayTests',
-                                    '-parallel-testing-enabled', 'NO', 'SWIFT_OPTIMIZATION_LEVEL=-O'],
+                                    '-only-testing:HEXMobileTests/RetroactiveRepairTests/testProtectedFieldTextStaysLiteral',
+                                    '-only-testing:HEXMobileTests/RetroactiveRepairTests/testSearchAndAddressLayoutsKeepQueryPunctuationLiteral',
+                                    '-only-testing:HEXMobileTests/RetroactiveRepairTests/testTypingModelIsHandedOnlyFieldsItMayReadAndWithoutAnswersTypesAsBefore',
+                                    '-parallel-testing-enabled', 'NO', 'SWIFT_OPTIMIZATION_LEVEL=-O',
+                                    # HEX_GATE_BUILD_SETTINGS: extra NAME=value settings, such as signing for a fork.
+                                    *os.environ.get('HEX_GATE_BUILD_SETTINGS', '').split()],
                                    cwd=IOS, env=env, stdout=f, stderr=subprocess.STDOUT)
         if code or not (out / f'output-{lang}.json').exists():
             raise SystemExit(f'{lang}: xcodebuild failed ({code}); see {log}')

@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Settings › Labs › Keyboard › Clipboard history card (OFF by default).
+/// Settings › Keyboard › Clipboard history card (OFF by default).
 /// Single master switch; turning it ON reveals retention, Paste access note, and Clear controls
 /// inline in the same card. Turning it OFF stops reading and deletes all stored clipboard clips.
 struct ClipboardHistorySettingsSection: View {
@@ -21,7 +21,7 @@ struct ClipboardHistorySettingsSection: View {
     }
 
     var body: some View {
-        SettingsSectionHeader(title: "Keyboard")
+        SettingsSectionHeader(title: "Clipboard")
 
         SettingsCard {
             SettingsToggleRow(
@@ -90,7 +90,7 @@ struct ClipboardHistorySettingsSection: View {
                 Text("Paste access")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(HexTheme.textBase)
-                Text("For automatic capture and Universal Clipboard, choose Settings › Apps › Hex › Paste from Other Apps › Allow.")
+                Text("For automatic capture and Universal Clipboard, choose Settings › Apps › Jex › Paste from Other Apps › Allow.")
                     .font(.footnote)
                     .foregroundStyle(HexTheme.textMuted)
                     .fixedSize(horizontal: false, vertical: true)

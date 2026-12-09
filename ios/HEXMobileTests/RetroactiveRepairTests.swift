@@ -130,6 +130,44 @@ final class RetroactiveRepairTests: XCTestCase {
         SmartPunctuation.plain(text)
     }
 
+    func testProtectedFieldTextStaysLiteral() throws {
+        let cases: [(String, (CountingTextTarget) -> Void)] = [
+            ("secure", { $0.isSecureTextEntry = true }),
+            ("password", { $0.textContentType = .password }),
+            ("new password", { $0.textContentType = .newPassword }),
+            ("one-time code", { $0.textContentType = .oneTimeCode }),
+            ("card", { $0.textContentType = .creditCardNumber }),
+            ("username", { $0.textContentType = .username }),
+            ("email", { $0.textContentType = .emailAddress }),
+        ]
+        for (name, configure) in cases {
+            let rig = try makeRig()
+            defer { rig.cleanup() }
+            configure(rig.target)
+            rig.engine.configureForField()
+            rig.reset("how can we fix ")
+            rig.typeWithBoundaryDrift(word: "thus", driftIndex: 2, toward: "i", alpha: 0.36)
+            rig.typeText(" what the users intent  \"--")
+            XCTAssertEqual(rig.target.text, "how can we fix thus what the users intent  \"--", name)
+            XCTAssertTrue(rig.engine.suggestions.isEmpty, name)
+            XCTAssertFalse(rig.engine.allowsSwipes, name)
+        }
+    }
+
+    func testSearchAndAddressLayoutsKeepQueryPunctuationLiteral() throws {
+        for type: UIKeyboardType in [.webSearch, .URL, .emailAddress] {
+            let rig = try makeRig()
+            defer { rig.cleanup() }
+            rig.target.keyboardType = type
+            rig.target.smartDashesType = .yes
+            rig.engine.configureForField()
+            for character in ["\"", "-", "-"] {
+                rig.engine.insert(character, source: "key")
+            }
+            XCTAssertEqual(rig.target.text, "\"--", String(describing: type))
+        }
+    }
+
     // MARK: - 1. Positive Recall + 100+ Clean-Trap Safety Corpus
 
     func testPositiveAmbiguityRecallAndZeroFalsePositivesOnCleanTrapCorpus() throws {
@@ -823,7 +861,13 @@ final class RetroactiveRepairTests: XCTestCase {
             XCTAssertTrue(model.prefetched.isEmpty, "\(name): handed \(model.prefetched)")
             XCTAssertTrue(model.asked.isEmpty, name)
             XCTAssertFalse(rig.engine.autocorrect.typingLMReadsField, name)
-            XCTAssertTrue(rig.target.text.contains("thus") && rig.target.text.contains("users"), "\(name): \(rig.target.text)")
+            XCTAssertEqual(rig.target.text, "how can we fix thus what the users intent ", name)
+            if rig.engine.needsLiteralText {
+                rig.typeText(" \"--")
+                XCTAssertEqual(rig.target.text, "how can we fix thus what the users intent  \"--", name)
+                XCTAssertTrue(rig.engine.suggestions.isEmpty, name)
+                XCTAssertFalse(rig.engine.allowsSwipes, name)
+            }
         }
 
         // Moving into such a field drops what the model held.

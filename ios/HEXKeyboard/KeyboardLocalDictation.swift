@@ -573,7 +573,7 @@ final class KeyboardLocalDictation {
         let appAllowed = KeyboardBridge().appMicrophoneAllowed
         guard Self.microphoneAllowed else {
             log.write("start(web\(armed ? ", touch-down" : "")): mic=\(Self.describe(AVAudioApplication.shared.recordPermission)) app=no")
-            fail("Allow the microphone in Hex first")
+            fail("Allow the microphone in Jex first")
             return nil
         }
         let jobID = UUID().uuidString
@@ -803,7 +803,7 @@ final class KeyboardLocalDictation {
             guard isCapturing(jobID) else { return }
             capture?.stop(discardPendingBuffer: true)
             fail(
-                message.hasPrefix("NotAllowedError") ? "Allow the microphone in Hex first" : UserFacingError.Context.microphone.fallback,
+                message.hasPrefix("NotAllowedError") ? "Allow the microphone in Jex first" : UserFacingError.Context.microphone.fallback,
                 detail: "Web capture: \(message)"
             )
         case .processTerminated:

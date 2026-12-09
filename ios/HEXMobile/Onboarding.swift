@@ -119,7 +119,7 @@ struct OnboardingView: View {
         let english = SpeechModelUnavailable.interfaceName("en-US")
         if fixture == .failed {
             var model = OnboardingModel(
-                stage: .failed(String(localized: "Hex couldn't download the speech model. Check your connection and try again.")),
+                stage: .failed(String(localized: "Jex couldn't download the speech model. Check your connection and try again.")),
                 language: english
             )
             // `--keyboard-dictates`: only Hex's own model failed, the keyboard has Apple's.
@@ -307,7 +307,7 @@ private struct OnboardingSetupPage: View {
                 HexMarkView(size: 56)
                     .padding(.bottom, 10)
                     .onboardingStagger(0)
-                OnboardingTitle("Setting up Hex")
+                OnboardingTitle("Setting up Jex")
                     .onboardingStagger(1)
                 HStack(spacing: 6) {
                     Text(model.isReady ? "Ready" : model.downloads ? "Downloading" : "Preparing")
@@ -367,8 +367,8 @@ private struct OnboardingDemoPage: View {
         VStack(spacing: 0) {
             OnboardingTopBar(model: model, onSkip: onNext)
             VStack(spacing: 10) {
-                OnboardingTitle("With Hex")
-                Text("Tap the Hex key and say it.")
+                OnboardingTitle("With Jex")
+                Text("Tap the Jex key and say it.")
                     .font(.body)
                     .foregroundStyle(HexTheme.textMuted)
             }
@@ -502,8 +502,8 @@ private struct OnboardingPermissionsPage: View {
             OnboardingTopBar(model: model, onSkip: nil)
             Spacer(minLength: 16)
             VStack(spacing: 10) {
-                OnboardingTitle("Let Hex hear you")
-                Text("Hex listens only after you tap the Hex key.")
+                OnboardingTitle("Let Jex hear you")
+                Text("Jex listens only after you tap the Jex key.")
                     .font(.body)
                     .foregroundStyle(HexTheme.textMuted)
                     .multilineTextAlignment(.center)
@@ -529,7 +529,7 @@ private struct OnboardingPermissionsPage: View {
                 Rectangle().fill(HexTheme.borderWeak).frame(height: 0.5)
                 OnboardingPermissionRow(
                     icon: "keyboard",
-                    title: "Hex Keyboard",
+                    title: "Jex Keyboard",
                     detail: "With Full Access",
                     done: keyboardDone,
                     actionTitle: "Open Settings"
@@ -542,7 +542,7 @@ private struct OnboardingPermissionsPage: View {
             .onboardingStagger(2)
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Keyboards  ›  Hex Keyboard  ›  Allow Full Access")
+                Text("Keyboards  ›  Jex Keyboard  ›  Allow Full Access")
                 Button {
                     withAnimation(HexMotion.reducedFade) { showsKeyboardFallback.toggle() }
                 } label: {
@@ -551,7 +551,7 @@ private struct OnboardingPermissionsPage: View {
                 }
                 .buttonStyle(.plain)
                 if showsKeyboardFallback {
-                    Text("General  ›  Keyboard  ›  Keyboards  ›  Add New Keyboard  ›  Hex")
+                    Text("General  ›  Keyboard  ›  Keyboards  ›  Add New Keyboard  ›  Jex")
                         .transition(.opacity)
                 }
             }
@@ -661,7 +661,7 @@ struct OnboardingModelWait: View {
                 VStack(spacing: 6) {
                     OnboardingQuietButton(title: "Continue without a model", action: onWithoutModel)
                     Text(model.keyboardDictates
-                        ? "The Hex keyboard dictates with Apple's speech recognition until it downloads."
+                        ? "The Jex keyboard dictates with Apple's speech recognition until it downloads."
                         : model.downloads ? "Dictation won't work until the speech model downloads." : "Dictation won't work until speech recognition is ready.")
                         .font(.subheadline)
                         .foregroundStyle(HexTheme.textFaint)
@@ -744,7 +744,7 @@ private struct OnboardingPracticePage: View {
                                 .foregroundStyle(HexTheme.success)
                                 .transition(.opacity.combined(with: .scale(scale: 0.9)))
                         }
-                        OnboardingTitle(complete ? "That's Hex" : "Your turn")
+                        OnboardingTitle(complete ? "That's Jex" : "Your turn")
                             .contentTransition(.opacity)
                     }
                     .onboardingStagger(1)
@@ -753,7 +753,7 @@ private struct OnboardingPracticePage: View {
                         if complete {
                             Text("It types wherever your cursor is, in any app.")
                         } else {
-                            Text("Switch to Hex with \(Image(systemName: "globe")), then tap the Hex key.")
+                            Text("Switch to Jex with \(Image(systemName: "globe")), then tap the Jex key.")
                         }
                     }
                     .font(.body)
@@ -773,18 +773,18 @@ private struct OnboardingPracticePage: View {
                         .onboardingStagger(3)
 
                     if heardNothing && !complete {
-                        practiceNote(icon: "waveform", Text("Hex didn't hear any words. Try speaking louder."))
+                        practiceNote(icon: "waveform", Text("Jex didn't hear any words. Try speaking louder."))
                     }
 
                     if otherInput && !complete && monitor.fullAccessOn {
                         practiceNote(
                             icon: "hand.raised",
-                            Text("That wasn't Hex. Tap the Hex key on the Hex keyboard.")
+                            Text("That wasn't Jex. Tap the Jex key on the Jex keyboard.")
                         )
                     } else if hexKeyboardMissing && !complete {
                         practiceNote(
                             icon: "keyboard",
-                            Text("Don't see the Hex key? Tap \(Image(systemName: "globe")) until the Hex keyboard appears.")
+                            Text("Don't see the Jex key? Tap \(Image(systemName: "globe")) until the Jex keyboard appears.")
                         )
                     }
 
@@ -1014,7 +1014,7 @@ private struct OnboardingReadyPage: View {
                             HexMarkView(size: 56)
                                 .padding(.bottom, 10)
                         }
-                        OnboardingTitle(left == .nothing ? "Hex is ready" : "Almost ready")
+                        OnboardingTitle(left == .nothing ? "Jex is ready" : "Almost ready")
                         subtitle
                             .font(.body)
                             .foregroundStyle(HexTheme.textMuted)
@@ -1035,7 +1035,7 @@ private struct OnboardingReadyPage: View {
                     .padding(.bottom, 8)
                     .onboardingStagger(2)
             }
-            OnboardingPrimaryButton(title: "Start using Hex", action: onStart)
+            OnboardingPrimaryButton(title: "Start using Jex", action: onStart)
                 .padding(.bottom, 12)
                 .onboardingStagger(3)
         }
@@ -1044,10 +1044,10 @@ private struct OnboardingReadyPage: View {
     @ViewBuilder
     private var subtitle: some View {
         switch left {
-        case .nothing, .model: Text("Tap the Hex key in any app to talk.")
+        case .nothing, .model: Text("Tap the Jex key in any app to talk.")
         case .microphone: Text("Allow the microphone in Settings.")
-        case .keyboard: Text("Add the Hex keyboard in Settings.")
-        case .fullAccess: Text("Use the Hex keyboard once to finish.")
+        case .keyboard: Text("Add the Jex keyboard in Settings.")
+        case .fullAccess: Text("Use the Jex keyboard once to finish.")
         }
     }
 }

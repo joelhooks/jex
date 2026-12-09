@@ -31,6 +31,8 @@ final class EmojiUsageStore {
 
     /// You picked `base` (the emoji without a skin tone).
     func record(_ base: String) {
+        // Incognito keeps no emoji history.
+        guard !KeyboardIncognito.isOn(in: defaults) else { return }
         let time = now().timeIntervalSince1970
         usage[base] = [score(of: base, at: time) + 1, time]
         if usage.count > Self.capacity {

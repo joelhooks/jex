@@ -358,11 +358,11 @@ final class ClipboardPanelView: UIView, UITableViewDataSource, UITableViewDelega
         guard showsTip else { return }
 
         if !hasFullAccess {
-            tipLabel.text = String(localized: "Allow Full Access in Settings › Hex to save copies automatically.")
+            tipLabel.text = String(localized: "Allow Full Access in Settings › Jex to save copies automatically.")
             styleTipButton(tipPrimaryButton, title: String(localized: "Settings"))
             tipRetryButton.isHidden = true
         } else {
-            tipLabel.text = String(localized: "Allow paste in Settings › Hex to save copies automatically, including Universal Clipboard.")
+            tipLabel.text = String(localized: "Allow paste in Settings › Jex to save copies automatically, including Universal Clipboard.")
             styleTipButton(tipPrimaryButton, title: String(localized: "Settings"))
             styleTipButton(tipRetryButton, title: String(localized: "Read"))
             tipRetryButton.accessibilityLabel = String(localized: "Read clipboard")

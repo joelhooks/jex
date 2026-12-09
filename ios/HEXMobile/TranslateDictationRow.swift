@@ -54,7 +54,7 @@ struct TranslateDictationRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Toggle(isOn: Binding(get: { enabled }, set: turn)) {
+            Toggle(isOn: Binding(get: { enabled }, set: { turn($0) })) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Translate what I say")
                         .font(.body)
@@ -121,13 +121,13 @@ struct TranslateDictationRow: View {
     /// Where the pair stands, said only for the pair Apple was asked about.
     @ViewBuilder private var state: some View {
         if spoken == nil {
-            note("Dictate once with the Hex keyboard, then check back here.")
+            note("Dictate once with the Jex keyboard, then check back here.")
         } else if let pair {
             if checked == pair, let status {
                 switch status {
                 case .installed where failure?.reason == .needsHexOpen:
                     // Before iOS 26 the session lives in Hex's window (TranslationSessionHost).
-                    note("On iOS 18, dictations translate only with Hex open.")
+                    note("On iOS 18, dictations translate only with Jex open.")
                 case .installed where failure?.reason == .failed:
                     // Apple's own pack is there but translating failed, as when its Translate
                     // app was removed.
@@ -149,7 +149,7 @@ struct TranslateDictationRow: View {
         } else {
             // You dictate in the target already: switch the dictation language from the
             // keyboard's Hex key to speak another one and paste in this one.
-            note("Change the spoken language from the Hex key.")
+            note("Change the spoken language from the Jex key.")
         }
     }
 

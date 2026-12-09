@@ -32,12 +32,19 @@ extension FullKeyboardEngine {
     func commitFlick(_ touch: ActiveTouch) -> Bool {
         guard let progress = touch.flick, progress >= KeyboardFlicks.commitProgress, let character = touch.key.flick else { return false }
         typingLog?.ui("flick", [TypingLogField("key", .string(touch.key.label)), TypingLogField("chosen", .string(character))])
+        typeSecondary(character, source: "flick")
+        return true
+    }
+
+    /// A key's second character, pulled (a flick) or picked from its held callout (Jex's Gboard
+    /// hint, `KeyboardHints`): it goes in as a typed one, as a slide from 123 does (a mark after a
+    /// word corrects it, a digit is just a digit).
+    func typeSecondary(_ character: String, source: String) {
         if dropsSuggestionSpace(before: character) || !correctWord(endingWith: character) {
-            insert(character, source: "flick")
+            insert(character, source: source)
         }
         if layerState.layer == .letters { shift.didType() }
         refreshAutoCapitalization()
         logState("typed")
-        return true
     }
 }

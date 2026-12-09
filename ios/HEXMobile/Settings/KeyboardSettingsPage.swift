@@ -28,7 +28,7 @@ private extension DictationBarAutoStart {
     var detail: String {
         switch self {
         case .never: String(localized: "Tap Dictate to start")
-        case .whenSwitching: String(localized: "When you switch to Hex")
+        case .whenSwitching: String(localized: "When you switch to Jex")
         case .always: String(localized: "Each time the dictation bar opens")
         }
     }
@@ -42,6 +42,20 @@ private extension KeyHapticStrength {
         case .strong: String(localized: "Strong")
         }
     }
+}
+
+private extension SpaceCursorSpeed {
+    var label: String {
+        switch self {
+        case .slow: String(localized: "Slow")
+        case .normal: String(localized: "Normal")
+        case .fast: String(localized: "Fast")
+        }
+    }
+}
+
+private extension LongPressDelay {
+    var label: String { "\(rawValue)" }
 }
 
 private enum HexKeySide: CaseIterable {
@@ -123,17 +137,6 @@ struct KeyboardSettingsPage: View {
         fullAccessOn ? nil : String(localized: "Needs Full Access")
     }
 
-    /// Swipe typing's detail: the layouts that swipe.
-    private var swipeLanguages: String {
-        _ = revision
-        let current = FullKeyboardSettings()
-        guard current.swipeMoreLanguages else { return String(localized: "English and Spanish only") }
-        guard current.spatialAutocorrect, current.germanSpatialAutocorrect else {
-            return String(localized: "English, Spanish, French and Polish")
-        }
-        return String(localized: "English, Spanish, French, Polish and German")
-    }
-
     var body: some View {
         SettingsPageScaffold(title: "Keyboard") {
             if needsAllowPasteSetting {
@@ -193,7 +196,7 @@ struct KeyboardSettingsPage: View {
                     SettingsDivider()
 
                     let hexOnLeft = { _ = revision; return settings.hexKeyOnLeft }()
-                    SettingsAdaptiveRow(title: String(localized: "Hex key")) {
+                    SettingsAdaptiveRow(title: String(localized: "Jex key side")) {
                         SettingsSegments(
                             items: HexKeySide.allCases,
                             selected: hexOnLeft ? .left : .right,
@@ -222,6 +225,17 @@ struct KeyboardSettingsPage: View {
                             isOn: binding(\.numberRow)
                         )
                     }
+
+                    // Only on foldable hardware (iPhone Duo); out of Labs since Jex kept it.
+                    if FullKeyboardView.isFoldable {
+                        SettingsDivider()
+
+                        SettingsToggleRow(
+                            title: String(localized: "One keyboard when unfolded"),
+                            detail: String(localized: "Keeps the keys together instead of splitting them"),
+                            isOn: binding(\.joinsKeyboardWhenUnfolded)
+                        )
+                    }
                 }
             }
 
@@ -243,21 +257,11 @@ struct KeyboardSettingsPage: View {
                         isOn: binding(\.autocorrect)
                     )
 
-                    if autocorrect {
-                        SettingsDivider()
-
-                        SettingsToggleRow(
-                            title: String(localized: "Spatial autocorrect"),
-                            detail: String(localized: "English, Spanish, French and Polish only"),
-                            isOn: binding(\.spatialAutocorrect)
-                        )
-                    }
-
                     SettingsDivider()
 
                     SettingsToggleRow(
                         title: String(localized: "Swipe typing"),
-                        detail: swipeLanguages,
+                        detail: String(localized: "Slide through a word's letters, in English and Spanish"),
                         isOn: binding(\.swipeTyping)
                     )
 
@@ -270,7 +274,70 @@ struct KeyboardSettingsPage: View {
 
                     SettingsDivider()
 
+                    SettingsToggleRow(
+                        title: String(localized: "Switch for passwords"),
+                        detail: String(localized: "Opens Apple's keyboard in login fields, for AutoFill. Only when Jex and Apple's are your only keyboards (no Emoji)"),
+                        isOn: binding(\.switchForPasswords)
+                    )
+
+                    SettingsDivider()
+
+                    SettingsToggleRow(
+                        title: String(localized: "Incognito"),
+                        detail: String(localized: "Learns no words, keeps no typing logs or emoji history"),
+                        isOn: binding(\.incognito)
+                    )
+
+                    SettingsDivider()
+
                     KeyboardVocabularyRow()
+                }
+            }
+
+            // Keys: how the space-bar cursor and held keys feel.
+            if fullKeyboard {
+                SettingsSectionHeader(title: "Keys")
+
+                SettingsCard {
+                    let speed = { _ = revision; return settings.cursorSpeed }()
+                    SettingsAdaptiveRow(
+                        title: String(localized: "Cursor speed"),
+                        detail: String(localized: "Hold the space bar and slide")
+                    ) {
+                        SettingsSegments(
+                            items: SpaceCursorSpeed.allCases,
+                            selected: speed,
+                            label: \.label,
+                            onSelect: { choice in
+                                FullKeyboardSettings().cursorSpeed = choice
+                                revision += 1
+                            }
+                        )
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .frame(minHeight: 50)
+
+                    SettingsDivider()
+
+                    let delay = { _ = revision; return settings.longPressDelay }()
+                    SettingsAdaptiveRow(
+                        title: String(localized: "Long-press delay"),
+                        detail: String(localized: "Milliseconds before accents open")
+                    ) {
+                        SettingsSegments(
+                            items: LongPressDelay.allCases,
+                            selected: delay,
+                            label: \.label,
+                            onSelect: { choice in
+                                FullKeyboardSettings().longPressDelay = choice
+                                revision += 1
+                            }
+                        )
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .frame(minHeight: 50)
                 }
             }
 
@@ -282,13 +349,6 @@ struct KeyboardSettingsPage: View {
                     SettingsToggleRow(
                         title: String(localized: "Key pop-ups"),
                         isOn: binding(\.keyPopups)
-                    )
-
-                    SettingsDivider()
-
-                    SettingsToggleRow(
-                        title: String(localized: "Animate suggestions"),
-                        isOn: binding(\.animateSuggestions)
                     )
 
                     SettingsDivider()
@@ -364,6 +424,10 @@ struct KeyboardSettingsPage: View {
                         }
                     }
                 }
+            }
+
+            if fullKeyboard || ClipboardHistorySettings().isEnabled {
+                ClipboardHistorySettingsSection(revision: $revision)
             }
 
             TextField("Test keyboard…", text: $practiceText, axis: .vertical)

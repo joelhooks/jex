@@ -64,8 +64,8 @@ final class SettingsHierarchyTests: XCTestCase {
     @MainActor
     func testSmartContextAutocorrectIsOnUntilTurnedOffAndSaysWhereItsModelStands() {
         let settings = FullKeyboardSettings(defaults: defaults)
-        XCTAssertTrue(settings.smartContextAutocorrect, "on by default for new/unset users")
-        XCTAssertTrue(FullKeyboardSettings(defaults: nil).smartContextAutocorrect, "unset without App Group")
+        XCTAssertFalse(settings.smartContextAutocorrect, "off by default for new/unset users")
+        XCTAssertFalse(FullKeyboardSettings(defaults: nil).smartContextAutocorrect, "unset without App Group")
         settings.smartContextAutocorrect = false
         XCTAssertFalse(FullKeyboardSettings(defaults: defaults).smartContextAutocorrect, "explicit false preserved")
         XCTAssertEqual(defaults.object(forKey: "experiments.smartContextAutocorrect") as? Bool, false)
@@ -75,8 +75,8 @@ final class SettingsHierarchyTests: XCTestCase {
         XCTAssertTrue(settings.smartContextAutocorrect)
         XCTAssertEqual(defaults.object(forKey: "experiments.smartContextAutocorrect") as? Bool, true)
 
-        XCTAssertTrue(settings.coreHapticsKeyTicks, "Steadier key haptics on by default for new/unset users")
-        XCTAssertTrue(FullKeyboardSettings(defaults: nil).coreHapticsKeyTicks)
+        XCTAssertFalse(settings.coreHapticsKeyTicks, "Steadier key haptics off by default for new/unset users")
+        XCTAssertFalse(FullKeyboardSettings(defaults: nil).coreHapticsKeyTicks)
         settings.coreHapticsKeyTicks = false
         XCTAssertFalse(FullKeyboardSettings(defaults: defaults).coreHapticsKeyTicks, "explicit false preserved")
         XCTAssertEqual(defaults.object(forKey: "experiments.coreHapticsKeyTicks") as? Bool, false)
@@ -163,7 +163,7 @@ final class SettingsHierarchyTests: XCTestCase {
         let optedOut = makeDownloader(network: wifi)
         optedOut.startAutomaticallyIfNeeded()
         XCTAssertEqual(optedOut.state, .idle)
-        defaults.removeObject(forKey: "experiments.smartContextAutocorrect")
+        settings.smartContextAutocorrect = true
 
         // Cellular / metered network waits until Wi-Fi arrives, pauses when leaving Wi-Fi, resumes back on Wi-Fi.
         let net = SpeechModelDownloadNetwork(defaults: defaults, isUnmetered: false, watchesConnection: false)

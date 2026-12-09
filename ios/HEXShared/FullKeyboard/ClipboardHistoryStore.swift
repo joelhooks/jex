@@ -1,6 +1,6 @@
 import Foundation
 
-/// App Group settings for Settings › Labs › Keyboard › Clipboard history (OFF by default).
+/// App Group settings for Settings › Keyboard › Clipboard history (OFF by default).
 @MainActor
 struct ClipboardHistorySettings {
     private enum Key {
@@ -17,11 +17,13 @@ struct ClipboardHistorySettings {
         self.defaults = defaults
     }
 
-    /// OFF by default like every new opt-in Lab.
+    /// Off until explicitly enabled.
     var isEnabled: Bool {
         get { defaults?.bool(forKey: Key.enabled) ?? false }
         nonmutating set { defaults?.set(newValue, forKey: Key.enabled) }
     }
+
+    var isIncognito: Bool { FullKeyboardSettings(defaults: defaults).incognito }
 
     /// Retention period for unpinned clipboard items (default: 24 hours).
     var retention: ClipboardRetention {
@@ -217,6 +219,7 @@ final class ClipboardHistoryStore {
         trimOuter: Bool,
         now: Date
     ) -> ClipboardEntry? {
+        guard !settings.isIncognito else { return nil }
         let candidate = trimOuter ? rawText.trimmingCharacters(in: .whitespacesAndNewlines) : rawText
         guard !candidate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         let text = ClipboardCleaner.truncate(candidate)
@@ -290,7 +293,7 @@ final class ClipboardHistoryStore {
     }
 
     /// Removes every `.clip` entry (pinned and unpinned) while keeping `.dictation` entries intact.
-    /// Called when the user turns Settings › Labs › Keyboard › Clipboard history OFF or chooses Clear all clips.
+    /// Called when the user turns Settings › Keyboard › Clipboard history OFF or chooses Clear all clips.
     func deleteAllClips() {
         if let fileURL, !loaded {
             if !writesSynchronously { ClipboardFileIO.queue.sync {} }

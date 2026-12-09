@@ -528,6 +528,32 @@ nonisolated struct TypingDecoder: Sendable {
     var userWords = UserWords()
     /// Words never offered; set by `AutocorrectEngine` for the language and Suggest swear words.
     var neverSuggest = NeverSuggest()
+    /// Jex: the sentence so far, scored by the neural language model, for words read after
+    /// the context's last word; nil scores with the word pairs alone.
+    var jexNeural: NeuralContext?
+
+    /// Jex: what `ContextLanguageModel` makes of the word after `words` (the sentence so far).
+    /// The decoder mixes its probability with the word pairs' (`weight` of it), and only for a
+    /// word read right after `previousIndex`, the typing model's index of the context's last
+    /// word (nil at a sentence's start, or for a word the typing model lacks).
+    struct NeuralContext {
+        let model: ContextLanguageModel
+        let words: [String]
+        let previousIndex: Int?
+        var weight = ContextLanguageModel.mixWeight
+
+        func cost(of word: String) -> Double? { model.cost(of: word, after: words) }
+
+        var logLinear = ContextLanguageModel.mixLogLinear
+
+        /// The two models' costs (-ln p) mixed: a weighted sum of the costs (log-linear, a word
+        /// both must find likely) or -ln of the weighted sum of the probabilities (linear).
+        func mixed(_ neural: Double, pairs: Double) -> Double {
+            if logLinear { return weight * neural + (1 - weight) * pairs }
+            return -log(weight * exp(-neural) + (1 - weight) * exp(-pairs))
+        }
+    }
+
     /// Labs › Smart context autocorrect: the neural model's odds for the word being typed,
     /// when they are ready (`TypingDecoder+NeuralLM`). Nil decides as without it.
     var neural: TypingLMSnapshot?
@@ -556,7 +582,10 @@ nonisolated struct TypingDecoder: Sendable {
     init(model: TypingDecoderModel, parameters: Parameters? = nil) {
         self.model = model
         self.parameters = parameters ?? Parameters.tuned(for: model.language)
-        self.keyGaussians = SwipeDecoder.KeyGaussians.bundled(model.language)
+        // Jex: typed taps keep the tap-calibrated isotropic Gaussian; upstream's swipe-fitted
+        // key Gaussians (c81acad3) stay for swipes only. With them, the fleet typing sets got
+        // worse (fleet-1.0 2.79% -> 3.04%, fleet-1.3 8.92% -> 9.83%); without, 2.79% and 8.76%.
+        self.keyGaussians = nil
     }
 
     /// `typed` is the lowercase letters the keys resolved, one per tap. Nil when the model
@@ -576,7 +605,7 @@ nonisolated struct TypingDecoder: Sendable {
         let literalIndex = model.index(ofCodes: letters)
         let literalIsYours = userWords.index(of: letters) != nil
         let literalLM = calibratedLiteralLM(
-            index: literalIndex, letters: letters, valid: literalIsValid, isYours: literalIsYours, prev: prev
+            index: literalIndex, letters: letters, valid: literalIsValid, isYours: literalIsYours, prev: prev, typed: typed
         )
         literalCost += parameters.lmWeight * literalLM
         let isKnownWord = literalIndex != nil || literalIsValid || literalIsYours
@@ -695,20 +724,28 @@ nonisolated struct TypingDecoder: Sendable {
         return String(String.UnicodeScalarView(scalars)).precomposedStringWithCanonicalMapping
     }
 
-    /// -ln P(word | previous) with stupid backoff (0.4) to the unigram.
+    /// -ln P(word | previous) with stupid backoff (0.4) to the unigram, mixed with the neural
+    /// model's for the word after the sentence so far (`jexNeural`).
     private func lmCost(_ word: Int, after prev: Int?) -> Double {
         let backoff = 0.92 + model.unigramCost(word)
-        guard let prev, let bigram = model.bigramCost(prev, word) else { return backoff }
-        return min(bigram, backoff)
+        var pairs = backoff
+        if let prev, let bigram = model.bigramCost(prev, word) { pairs = min(bigram, backoff) }
+        guard let neural = jexNeural, prev == neural.previousIndex, let cost = neural.cost(of: model.word(word)) else { return pairs }
+        return neural.mixed(cost, pairs: pairs)
     }
 
     /// Language-model cost of what was literally typed. A valid dictionary word of four or more
     /// letters that happens to sit in the model's rare tail (-ln P up to 31.875) is never
     /// charged more than `unknownValidCost`, and regular English inflections inherit a floor
     /// from their stem when commoner.
-    private func calibratedLiteralLM(index: Int?, letters: [UInt8], valid: Bool, isYours: Bool, prev: Int?) -> Double {
+    private func calibratedLiteralLM(index: Int?, letters: [UInt8], valid: Bool, isYours: Bool, prev: Int?, typed: String) -> Double {
         var lm = index.map { lmCost($0, after: prev) }
             ?? (valid ? parameters.unknownValidCost : parameters.unknownCost)
+        // A word the typing model lacks that the neural model knows ("lol", "ok") is as common
+        // as it says after the sentence so far.
+        if index == nil, let neural = jexNeural, prev == neural.previousIndex, let cost = neural.cost(of: typed) {
+            lm = min(lm, neural.mixed(cost, pairs: lm))
+        }
         if valid, letters.count >= 4 {
             lm = min(lm, parameters.unknownValidCost)
             if model.language == "en", letters.count >= 5, let stemLM = inflectedStemLM(letters) {
@@ -1167,7 +1204,7 @@ extension TypingDecoder {
         let literalIndex = model.index(ofCodes: letters)
         let literalIsYours = userWords.index(of: letters) != nil
         let literalLM = calibratedLiteralLM(
-            index: literalIndex, letters: letters, valid: literalIsValid, isYours: literalIsYours, prev: prev
+            index: literalIndex, letters: letters, valid: literalIsValid, isYours: literalIsYours, prev: prev, typed: typed
         )
         literalCost += parameters.lmWeight * literalLM
         let isKnownWord = literalIndex != nil || literalIsValid || literalIsYours

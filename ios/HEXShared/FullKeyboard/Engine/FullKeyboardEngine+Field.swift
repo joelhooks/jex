@@ -4,6 +4,16 @@ import UIKit
 /// trackpad's own code so `FullKeyboardEngine.swift` stays readable.
 @MainActor
 extension FullKeyboardEngine {
+    /// Host apps can leave autocorrection at Default even in a credential field.
+    /// Trust the field's security and content traits, not the autocorrection preference.
+    var needsLiteralText: Bool {
+        if target.isSecureTextEntry == true || target.keyboardType == .emailAddress || target.keyboardType == .URL {
+            return true
+        }
+        guard let type = target.textContentType else { return false }
+        return LiveFieldTyping.privateContent.contains(type) || type == .username || type == .emailAddress || type == .URL
+    }
+
     /// Whether the target proxy moved to a different field or changed its initial layer / emoji
     /// capability since `configureForField()` last ran (including `.text` ↔ `.numbersAndPunctuation`,
     /// `.default` ↔ `.asciiCapable`, and distinct `documentIdentifier`s).

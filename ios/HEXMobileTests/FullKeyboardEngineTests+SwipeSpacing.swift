@@ -472,7 +472,8 @@ extension FullKeyboardEngineTests {
 
         let view = FullKeyboardView(model: KeyboardViewModel(), target: FixtureTextTarget())
         view.swipeOverride = true
-        // Default on: every layout with an active typing model swipes.
+        // Explicitly enabled: every layout with an active typing model swipes.
+        settings.swipeMoreLanguages = true
         for language in KeyboardLanguage.allCases {
             view.languageOverride = language
             XCTAssertEqual(view.plane.swipe != nil, settings.typingModel(for: language) != nil, "default \(language.rawValue)")

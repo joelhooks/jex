@@ -1,4 +1,5 @@
 import UIKit
+import CoreText
 
 /// Draws the keys and turns touches into `FullKeyboardEngine` calls. The Hex and globe
 /// keys are real controls laid over their slots by `FullKeyboardView`; this view only
@@ -19,6 +20,8 @@ final class KeyboardKeyPlaneView: UIView {
     /// or more ("Français"), else the dictation language's name ("English", "Norsk"), with
     /// the language dictations paste in while they're translated ("Español → English").
     var spaceLabel: String? { didSet { if spaceLabel != oldValue { setNeedsDisplay() } } }
+    /// Settings › Keyboard › Incognito: a small glyph at the space bar's left end.
+    var showsIncognito = false { didSet { if showsIncognito != oldValue { setNeedsDisplay() } } }
     /// A key just let go whose pop-up is still up: drawn held a moment longer, with it.
     var lingeringKind: KeyKind? { didSet { if lingeringKind != oldValue { invalidateChanges() } } }
     /// Called on every key going down, for clicks and haptics.
@@ -170,10 +173,22 @@ final class KeyboardKeyPlaneView: UIView {
                 } else {
                     drawText(label, in: labelFrame, font: style.font, color: palette.keyText, yOffset: style.yOffset)
                 }
+                if let hint = key.hint { drawHint(hint, in: frame, scale: labelScale) }
             case .space:
                 // Apple's space bar unshades as it becomes the trackpad.
                 let fill = pressed.contains(.space) && !hideGlyphs ? palette.spaceHeldFill : palette.keyFill
                 context.fillKeycap(frame, fill: fill, shadow: palette.keyShadow, radius: radius)
+                if showsIncognito, showGlyphs() {
+                    let side = min(frame.height, 22)
+                    drawSymbol(
+                        Self.incognitoSymbol,
+                        in: CGRect(x: frame.minX + 6, y: frame.midY - side / 2, width: side, height: side),
+                        color: palette.keyTextMuted,
+                        pointSize: isLandscape ? 11 : 12,
+                        weight: .regular,
+                        yOffset: 0
+                    )
+                }
                 guard showGlyphs(), let spaceLabel else { continue }
                 drawText(
                     spaceLabel,
@@ -349,6 +364,21 @@ final class KeyboardKeyPlaneView: UIView {
         drawText(flick, in: flickFrame, font: UIFont.systemFont(ofSize: size, weight: .regular), color: color)
     }
 
+    /// Jex: a key's Gboard-style hint (`KeyboardHints`): 8.5 pt, its ink's right edge 5.2 pt in
+    /// from the keycap's, so a narrow mark (' , . : ! -) sits as far in as a digit instead of
+    /// floating, and on a baseline 9.6 pt below the keycap's top, which puts a digit's top 3 pt
+    /// down and leaves , and . low, as Gboard's are.
+    private func drawHint(_ hint: String, in frame: CGRect, scale: CGFloat) {
+        let font = UIFont.systemFont(ofSize: 8.5 * scale, weight: .regular)
+        let text = NSAttributedString(string: hint, attributes: [.font: font, .foregroundColor: palette.keyHint])
+        let ink = CTLineGetBoundsWithOptions(CTLineCreateWithAttributedString(text), .useGlyphPathBounds)
+        guard !ink.isNull, ink.width > 0 else { return }
+        let baselineX = frame.maxX - 5.2 * scale - ink.maxX
+        let baselineY = frame.minY + 9.6 * scale
+        // NSAttributedString draws from the line's top: the baseline is the font's ascender below it.
+        text.draw(at: CGPoint(x: baselineX, y: baselineY - font.ascender))
+    }
+
     private func drawText(_ text: String, in frame: CGRect, font: UIFont, color: UIColor, yOffset: CGFloat = 0) {
         let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
         let size = (text as NSString).size(withAttributes: attributes)
@@ -472,6 +502,9 @@ final class KeyboardKeyPlaneView: UIView {
         let ai = UInt32((min(1, max(0, a)) * 255).rounded())
         return (ri << 24) | (gi << 16) | (bi << 8) | ai
     }
+
+    /// Incognito's glyph on the space bar.
+    static let incognitoSymbol = "eye.slash"
 
     static func purgeCaches() {
         symbolCache.removeAll()
@@ -921,7 +954,7 @@ final class KeyboardKeyPlaneView: UIView {
             }
         }
         accentHoldWork[id] = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + FullKeyboardEngine.accentHoldDelay, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + engine.longPressDelay, execute: work)
     }
 
     private func armTrackpadHold(for id: Int) {
@@ -934,7 +967,7 @@ final class KeyboardKeyPlaneView: UIView {
             }
         }
         accentHoldWork[id] = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + FullKeyboardEngine.trackpadHoldDelay, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + engine.spaceHoldDelay, execute: work)
     }
 
     private func cancelAccentTimer(for id: Int) {

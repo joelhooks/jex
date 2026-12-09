@@ -363,7 +363,8 @@ struct HostedKeyboardConversationStage: View {
                     isLight: isLight,
                     darkKeyboard: usesDarkField,
                     keyboardType: spec.keyboardType,
-                    returnKeyType: spec.returnKeyType
+                    returnKeyType: spec.returnKeyType,
+                    textContentType: spec.textContentType
                 )
                 .frame(height: 36)
                 .padding(.horizontal, 13)
@@ -391,6 +392,9 @@ private struct HostedFieldSpec {
     let keyboardType: UIKeyboardType
     let returnKeyType: UIReturnKeyType
     var isLandscape = false
+    /// Login fields (`login-*`): which keyboard iOS brings to a native field marked as a
+    /// login's, and the Passwords chip where Jex stays.
+    var textContentType: UITextContentType?
 
     static var current: HostedFieldSpec {
         let args = ProcessInfo.processInfo.arguments
@@ -420,6 +424,14 @@ private struct HostedFieldSpec {
             return HostedFieldSpec(initialDraft: "Running 10 min late, home by 7:3", isLightApp: true, darkKeyboard: false, keyboardType: .numbersAndPunctuation, returnKeyType: .default)
         case "email-dark":
             return HostedFieldSpec(initialDraft: "alex@", isLightApp: false, darkKeyboard: false, keyboardType: .emailAddress, returnKeyType: .done)
+        case "login-username":
+            return HostedFieldSpec(initialDraft: "", isLightApp: false, darkKeyboard: false, keyboardType: .default, returnKeyType: .next, textContentType: .username)
+        case "login-email-username":
+            return HostedFieldSpec(initialDraft: "", isLightApp: false, darkKeyboard: false, keyboardType: .emailAddress, returnKeyType: .next, textContentType: .username)
+        case "login-email":
+            return HostedFieldSpec(initialDraft: "", isLightApp: false, darkKeyboard: false, keyboardType: .emailAddress, returnKeyType: .next, textContentType: .emailAddress)
+        case "login-email-keyboard":
+            return HostedFieldSpec(initialDraft: "", isLightApp: false, darkKeyboard: false, keyboardType: .emailAddress, returnKeyType: .next)
         case "url-dark":
             return HostedFieldSpec(initialDraft: "https://anoma.ly/", isLightApp: false, darkKeyboard: false, keyboardType: .URL, returnKeyType: .go)
         case "recording-dark":
@@ -443,6 +455,7 @@ private struct PlainKeyboardHostTextField: UIViewRepresentable {
     var darkKeyboard = false
     var keyboardType: UIKeyboardType = .default
     var returnKeyType: UIReturnKeyType = .send
+    var textContentType: UITextContentType?
 
     final class Coordinator: NSObject, UITextFieldDelegate {
         var parent: PlainKeyboardHostTextField
@@ -472,6 +485,7 @@ private struct PlainKeyboardHostTextField: UIViewRepresentable {
         tf.smartInsertDeleteType = .no
         tf.keyboardType = keyboardType
         tf.returnKeyType = returnKeyType
+        tf.textContentType = textContentType
         tf.text = text
         tf.keyboardAppearance = isLight && !darkKeyboard ? .light : .dark
         tf.inputAssistantItem.leadingBarButtonGroups = []

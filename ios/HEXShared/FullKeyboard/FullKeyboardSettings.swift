@@ -8,6 +8,39 @@ nonisolated enum KeyHapticStrength: String, CaseIterable, Sendable {
     case strong
 }
 
+/// Settings › Keyboard › Cursor speed: how far a finger slides on the space bar for each
+/// character and line the cursor moves (`SpaceCursor.scale`). Normal by default. Gboard offers
+/// five steps; three are enough to tell apart.
+nonisolated enum SpaceCursorSpeed: String, CaseIterable, Sendable {
+    case slow
+    case normal
+    case fast
+
+    /// The multiplier on `SpaceCursor.pointsPerCharacter` and `pointsPerLine`: more travel a
+    /// step is slower.
+    var scale: CGFloat {
+        switch self {
+        case .slow: 1.5
+        case .normal: 1
+        case .fast: 0.7
+        }
+    }
+}
+
+/// Settings › Keyboard › Long-press delay: how long a key is held before its accents and
+/// symbols open. 360 ms by default, matched to Apple's callout; Gboard and HeliBoard let it go
+/// as short as 300 or shorter.
+nonisolated enum LongPressDelay: Int, CaseIterable, Sendable {
+    case ms250 = 250
+    case ms300 = 300
+    case ms360 = 360
+    case ms500 = 500
+
+    static let standard = LongPressDelay.ms360
+
+    var seconds: TimeInterval { TimeInterval(rawValue) / 1000 }
+}
+
 /// Settings › Keyboard › Auto-start, while the dictation bar is chosen: whether the bar starts
 /// dictating by itself as it shows, so Dictate needs no tap.
 nonisolated enum DictationBarAutoStart: String, CaseIterable, Sendable {
@@ -16,6 +49,19 @@ nonisolated enum DictationBarAutoStart: String, CaseIterable, Sendable {
     /// (`KeyboardSwitchGuess`), not when a field opens with Hex already chosen.
     case whenSwitching
     case always
+}
+
+/// Settings › Keyboard › Incognito: while it's on, nothing is learned or kept. Learned words
+/// (`LearnedWordsStore`), Learn how I type's journal (`TypingJournal`), Adaptive touch, Record
+/// typing logs (`TypingLogger`) and emoji history (`EmojiUsageStore`) all skip their writes;
+/// what they learned before still applies. The space bar shows a small glyph. Off by default.
+/// Read where each store already holds the App Group's defaults, so no caller can miss it.
+nonisolated enum KeyboardIncognito {
+    static let key = "settings.keyboardIncognito"
+
+    static func isOn(in defaults: UserDefaults? = KeyboardBridge.sharedDefaults) -> Bool {
+        defaults?.bool(forKey: key) ?? false
+    }
 }
 
 /// Settings › Labs › Korean keyboard (두벌식), read where the pure language helpers need
@@ -55,6 +101,7 @@ struct FullKeyboardSettings {
     static let swipeLaunchArgument = "--experiment-swipe"
     static let twoThumbSelectionLaunchArgument = "--experiment-two-thumb-selection"
     static let trackpadHapticsLaunchArgument = "--experiment-trackpad-haptics"
+    static let trackpad2DLaunchArgument = "--experiment-trackpad-2d"
     static let coreHapticsKeyTicksLaunchArgument = "--experiment-core-haptics-key-ticks"
     /// Simulator scenes pass `--hex-key left` (or `right`) for Settings › Keyboard › Hex key.
     static let hexKeyLaunchArgument = "--hex-key"
@@ -89,7 +136,10 @@ struct FullKeyboardSettings {
         static let animateSuggestions = "settings.keyboardAnimateSuggestions"
         static let haptics = "settings.keyboardHaptics"
         static let hapticStrength = "settings.keyboardHapticStrength"
+        static let cursorSpeed = "settings.keyboardCursorSpeed"
+        static let longPressDelay = "settings.keyboardLongPressDelay"
         static let suggestSwearWords = "settings.keyboardSuggestSwearWords"
+        static let switchForPasswords = "settings.keyboardSwitchForPasswords"
         static let emoji = "experiments.emoji"
         static let emojiSuggestions = "settings.keyboardEmojiSuggestions"
         static let emojiLettersUnderEmojiKey = "experiments.emojiLettersUnderEmojiKey"
@@ -100,6 +150,7 @@ struct FullKeyboardSettings {
         static let swipeDeleteLetterByLetter = "experiments.swipeDeleteLetterByLetter"
         static let twoThumbSelection = "experiments.twoThumbSelection"
         static let trackpadHaptics = "experiments.trackpadHaptics"
+        static let trackpad2D = "experiments.trackpad2D"
         static let adaptiveTouchHitTest = "experiments.adaptiveTouchHitTest"
         static let coreHapticsKeyTicks = "experiments.coreHapticsKeyTicks"
         static let hideWordSuggestions = "experiments.hideWordSuggestions"
@@ -199,6 +250,12 @@ struct FullKeyboardSettings {
 
     /// Suggestions and autocorrect may offer swear words (`OffensiveWords`); slurs never.
     /// Off by default, like Apple's keyboard.
+    /// Settings › Keyboard › Switch for passwords (`PasswordsHandOver`), off by default.
+    var switchForPasswords: Bool {
+        get { defaults?.bool(forKey: Key.switchForPasswords) ?? false }
+        nonmutating set { defaults?.set(newValue, forKey: Key.switchForPasswords) }
+    }
+
     var suggestSwearWords: Bool {
         get { defaults?.bool(forKey: Key.suggestSwearWords) ?? false }
         nonmutating set { defaults?.set(newValue, forKey: Key.suggestSwearWords) }
@@ -226,6 +283,25 @@ struct FullKeyboardSettings {
 
     /// Settings › Keyboard › Strength, under Haptics: how hard each key's tap is. Light until
     /// you choose one; a choice is kept, whichever it is.
+    /// Settings › Keyboard › Incognito (`KeyboardIncognito`), off by default.
+    var incognito: Bool {
+        get { KeyboardIncognito.isOn(in: defaults) }
+        nonmutating set { defaults?.set(newValue, forKey: KeyboardIncognito.key) }
+    }
+
+    /// Settings › Keyboard › Cursor speed (`SpaceCursorSpeed`), Normal by default.
+    var cursorSpeed: SpaceCursorSpeed {
+        get { defaults?.string(forKey: Key.cursorSpeed).flatMap(SpaceCursorSpeed.init(rawValue:)) ?? .normal }
+        nonmutating set { defaults?.set(newValue.rawValue, forKey: Key.cursorSpeed) }
+    }
+
+    /// Settings › Keyboard › Long-press delay (`LongPressDelay`), 360 ms by default. Stored in
+    /// milliseconds; a value that isn't one of the choices reads as the default.
+    var longPressDelay: LongPressDelay {
+        get { (defaults?.object(forKey: Key.longPressDelay) as? Int).flatMap(LongPressDelay.init(rawValue:)) ?? .standard }
+        nonmutating set { defaults?.set(newValue.rawValue, forKey: Key.longPressDelay) }
+    }
+
     var hapticStrength: KeyHapticStrength {
         get { defaults?.string(forKey: Key.hapticStrength).flatMap(KeyHapticStrength.init(rawValue:)) ?? .light }
         nonmutating set { defaults?.set(newValue.rawValue, forKey: Key.hapticStrength) }
@@ -259,13 +335,13 @@ struct FullKeyboardSettings {
         nonmutating set { defaults?.set(newValue, forKey: Key.emojiSuggestions) }
     }
 
-    /// Settings › Labs › ABC under the emoji key: the emoji panel's ABC sits where the
-    /// emoji key that opened it was, so switching back to the letters needs no thumb move.
-    /// Off by default; a panel with no emoji key behind it (the dictation bar's, a standalone
+    /// ABC under the emoji key: the emoji panel's ABC sits where the emoji key that opened it
+    /// was, so switching back to the letters needs no thumb move. On, with no switch since Jex
+    /// promoted it out of Labs (`RetiredLabs`); a panel with no emoji key behind it (the dictation bar's, a standalone
     /// panel) keeps ABC at the bar's leading end. Stored as
     /// `experiments.emojiLettersUnderEmojiKey`.
     var emojiLettersUnderEmojiKey: Bool {
-        get { defaults?.object(forKey: Key.emojiLettersUnderEmojiKey) as? Bool ?? false }
+        get { defaults?.object(forKey: Key.emojiLettersUnderEmojiKey) as? Bool ?? true }
         nonmutating set { defaults?.set(newValue, forKey: Key.emojiLettersUnderEmojiKey) }
     }
 
@@ -296,12 +372,11 @@ struct FullKeyboardSettings {
 
     /// Settings › Labs › Shift key targets: while Adaptive touch has a profile in use, a touch
     /// near a key's border is read with your own centres, so a thumb that lands off a key
-    /// still types it (`FullKeyboardEngine.personalKey`). On by default: unset or true is on
-    /// and false off, so anyone who turned it off keeps it off. Stored as
+    /// still types it (`FullKeyboardEngine.personalKey`). Off by default. Stored as
     /// `experiments.adaptiveTouchHitTest`; off, or with Adaptive touch off, every touch
     /// types the key drawn under it.
     var adaptiveTouchHitTest: Bool {
-        get { defaults?.object(forKey: Key.adaptiveTouchHitTest) as? Bool ?? true }
+        get { defaults?.object(forKey: Key.adaptiveTouchHitTest) as? Bool ?? false }
         nonmutating set { defaults?.set(newValue, forKey: Key.adaptiveTouchHitTest) }
     }
 
@@ -315,21 +390,32 @@ struct FullKeyboardSettings {
     }
 
     /// Settings › Labs › Trackpad haptics: selection ticks on word starts and line breaks while
-    /// moving the space bar's trackpad, and a crisp stop at the start or end of the text. On by
-    /// default: unset or true is on and false off, so anyone who turned it off keeps it off; the
+    /// moving the space bar's trackpad, and a crisp stop at the start or end of the text. Off by
+    /// default; the
     /// hold's own latch pop follows Haptics. Stored as `experiments.trackpadHaptics`.
     var trackpadHaptics: Bool {
-        get { defaults?.object(forKey: Key.trackpadHaptics) as? Bool ?? true }
+        get { defaults?.object(forKey: Key.trackpadHaptics) as? Bool ?? false }
         nonmutating set { defaults?.set(newValue, forKey: Key.trackpadHaptics) }
     }
 
+    /// Settings › Labs › 2D trackpad: holding the space bar moves the cursor up and down as well
+    /// as along, as Apple's does, by a model of how the field lays out its text
+    /// (`TrackpadCursor`). Off by default: Jex's space bar moves it a character per fixed
+    /// distance along and a line per fixed distance up and down (`SpaceCursor`), from the text
+    /// around the cursor, which a keyboard can do in any field. Stored as
+    /// `experiments.trackpad2D`.
+    var trackpad2D: Bool {
+        get { defaults?.object(forKey: Key.trackpad2D) as? Bool ?? false }
+        nonmutating set { defaults?.set(newValue, forKey: Key.trackpad2D) }
+    }
+
     /// Settings › Labs › Steadier key haptics: drives key-down ticks through `CHHapticEngine`
-    /// with prebuilt transient players instead of `UIImpactFeedbackGenerator`. On by default:
-    /// unset or true is on and false off, so anyone who turned it off keeps it off; follows
+    /// with prebuilt transient players instead of `UIImpactFeedbackGenerator`. Off by default;
+    /// follows
     /// Allow Full Access, Haptics, and Strength as the UIKit path does. Stored as
     /// `experiments.coreHapticsKeyTicks`.
     var coreHapticsKeyTicks: Bool {
-        get { defaults?.object(forKey: Key.coreHapticsKeyTicks) as? Bool ?? true }
+        get { defaults?.object(forKey: Key.coreHapticsKeyTicks) as? Bool ?? false }
         nonmutating set { defaults?.set(newValue, forKey: Key.coreHapticsKeyTicks) }
     }
 
@@ -357,10 +443,10 @@ struct FullKeyboardSettings {
 
     /// Settings › Labs › Swipe typing in more languages: a swipe reads the layout
     /// language's own word list wherever one is bundled, not only on English and Spanish (see
-    /// `swipesIn(_:)`). On by default: unset or true is on and false off, so anyone who turned
-    /// it off keeps only English and Spanish. Stored as `experiments.swipeMoreLanguages`.
+    /// `swipesIn(_:)`). Off by default; that keeps swipes on English and Spanish only.
+    /// Stored as `experiments.swipeMoreLanguages`.
     var swipeMoreLanguages: Bool {
-        get { defaults?.object(forKey: Key.swipeMoreLanguages) as? Bool ?? true }
+        get { defaults?.object(forKey: Key.swipeMoreLanguages) as? Bool ?? false }
         nonmutating set { defaults?.set(newValue, forKey: Key.swipeMoreLanguages) }
     }
 
@@ -449,14 +535,12 @@ struct FullKeyboardSettings {
     }
 
     /// Settings › Labs › Smart context autocorrect: autocorrect also reads the sentence before
-    /// the word, with a typing model Hex downloads over Wi-Fi (`TypingLMModelStore`) and the
-    /// keyboard runs on the iPhone (`KeyboardNeuralLM`). On by default on eligible iPhones
-    /// (`TypingLMHardwareGate.isEligible()`, 6 GB or more): unset or true is on and false off,
-    /// so anyone who turned it off keeps it off. Without Full Access, on ineligible iPhones, or
-    /// before the model is there, the keyboard corrects exactly as before. Stored as
+    /// the word, with a model the keyboard runs on-device (`KeyboardNeuralLM`). Off by
+    /// default in Jex, with no automatic download. Without Full Access, on ineligible iPhones,
+    /// or before the model is there, the keyboard keeps Jex's existing scorer. Stored as
     /// `experiments.smartContextAutocorrect`.
     var smartContextAutocorrect: Bool {
-        get { defaults?.object(forKey: Key.smartContextAutocorrect) as? Bool ?? true }
+        get { defaults?.object(forKey: Key.smartContextAutocorrect) as? Bool ?? false }
         nonmutating set { defaults?.set(newValue, forKey: Key.smartContextAutocorrect) }
     }
 
@@ -532,6 +616,9 @@ struct FullKeyboardSettings {
         }
         if arguments.contains(Self.trackpadHapticsLaunchArgument) {
             trackpadHaptics = true
+        }
+        if arguments.contains(Self.trackpad2DLaunchArgument) {
+            trackpad2D = true
         }
         if arguments.contains(Self.coreHapticsKeyTicksLaunchArgument) {
             coreHapticsKeyTicks = true

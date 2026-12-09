@@ -388,7 +388,7 @@ extension FullKeyboardEngineTests {
             }
         }
         let all = rows(in: menu)
-        XCTAssertEqual(all.last?.accessibilityLabel, "Open Hex", "the last row")
+        XCTAssertEqual(all.last?.accessibilityLabel, "Open Jex", "the last row")
         XCTAssertTrue(opened.isEmpty, "opening the menu opens nothing")
         all.last?.sendActions(for: .touchUpInside)
         XCTAssertEqual(opened, [KeyboardLaunchRequest.home.url])
@@ -431,7 +431,7 @@ extension FullKeyboardEngineTests {
             hint.layoutIfNeeded()
             let open = try XCTUnwrap(hint.subviews.first { $0 is UIButton })
             let title = try XCTUnwrap(hint.subviews.first { ($0 as? UILabel)?.text == FullAccessHintView.title })
-            XCTAssertEqual(open.frame.maxX < title.frame.minX, onLeft, "Open Hex beside the Hex key")
+            XCTAssertEqual(open.frame.maxX < title.frame.minX, onLeft, "Open Jex beside the Jex key")
         }
     }
 

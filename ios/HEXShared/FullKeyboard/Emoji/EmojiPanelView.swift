@@ -146,7 +146,8 @@ final class EmojiPanelView: UIView, UICollectionViewDataSource, UICollectionView
             withReuseIdentifier: EmojiSectionHeader.reuseID
         )
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
-        hold.minimumPressDuration = FullKeyboardEngine.accentHoldDelay
+        // Settings › Keyboard › Long-press delay, as the keys' accents.
+        hold.minimumPressDuration = FullKeyboardSettings().longPressDelay.seconds
         grid.addGestureRecognizer(hold)
         addSubview(grid)
 

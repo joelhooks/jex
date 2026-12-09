@@ -1810,7 +1810,7 @@ final class AutocorrectEngineTests: XCTestCase {
         for word in ["maison", "Maison", "c'est", "c\u{2019}est", "abaissait"] {
             XCTAssertTrue(checker.isWordValid(word), word)
         }
-        XCTAssertFalse(checker.isWordValid("qzxjvkq"), "only Hex's words count")
+        XCTAssertFalse(checker.isWordValid("qzxjvkq"), "only Jex's words count")
         // fr.capitals, read in place too: a name the books nearly always capitalise is no word
         // typed lowercase, and is one with its capital.
         XCTAssertEqual(HexWordList.bundled("fr", "capitals")?.value(of: "paris"), 100)
@@ -1851,8 +1851,9 @@ final class AutocorrectEngineTests: XCTestCase {
     /// English and Spanish only.
     func testSwipeTypingInMoreLanguagesWidensTheLayoutsThatSwipe() {
         let settings = FullKeyboardSettings(defaults: defaults)
-        XCTAssertTrue(settings.swipeMoreLanguages, "on by default for new/unset users")
-        XCTAssertTrue(FullKeyboardSettings(defaults: nil).swipeMoreLanguages)
+        XCTAssertFalse(settings.swipeMoreLanguages, "off by default for new/unset users")
+        XCTAssertFalse(FullKeyboardSettings(defaults: nil).swipeMoreLanguages)
+        settings.swipeMoreLanguages = true
         XCTAssertTrue(settings.swipesIn(.english))
         XCTAssertTrue(settings.swipesIn(.spanish))
         XCTAssertTrue(settings.swipesIn(.french), "French (France) reads its own model")

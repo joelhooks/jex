@@ -5,6 +5,11 @@ options:
   deploymentTarget:
     iOS: "18.0"
   xcodeVersion: "2660"
+  # XcodeGen keeps the old workspace between builds. Seed SwiftPM with the
+  # committed pin so resolution doesn't apply new traits to an old checkout.
+  postGenCommand: >-
+    mkdir -p HEXMobile.xcodeproj/project.xcworkspace/xcshareddata/swiftpm &&
+    cp Package.resolved HEXMobile.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 packages:
   FluidAudio:
     url: https://github.com/FluidInference/FluidAudio.git
@@ -14,7 +19,17 @@ packages:
     traits: []
 settings:
   base:
-    DEVELOPMENT_TEAM: 5NZ4Q7NXJ4
+    # Override DEVELOPMENT_TEAM, HEX_BUNDLE_ID_PREFIX, and signing settings for your
+    # Apple Developer account (see ios/Signing/README.md).
+    DEVELOPMENT_TEAM: ""
+    HEX_BUNDLE_ID_PREFIX: com.example.jex
+    HEX_CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: "Apple Development"
+    HEX_PROFILE_APP: ""
+    HEX_PROFILE_KEYBOARD: ""
+    HEX_PROFILE_WIDGETS: ""
+    HEX_APP_ENTITLEMENTS: HEXMobile/HEXMobile.entitlements
+    HEX_KEYBOARD_ENTITLEMENTS: HEXKeyboard/HEXKeyboard.entitlements
     SWIFT_VERSION: 6.0
     # The compiler finds the interface's strings for the String Catalogs (Localizable.xcstrings).
     SWIFT_EMIT_LOC_STRINGS: YES
@@ -29,6 +44,10 @@ targets:
       - HEXActivity
       - path: ../app/AppIcon.icon
         buildPhase: resources
+      # Jex: the neural language model, copied in from outside the repository (ios/NeuralLM/README.md).
+      - path: NeuralLM/jex-lm.bin
+        optional: true
+        buildPhase: resources
     dependencies:
       - package: FluidAudio
       - target: HEXKeyboard
@@ -41,7 +60,7 @@ targets:
     info:
       path: HEXMobile/Info.plist
       properties:
-        CFBundleDisplayName: Hex
+        CFBundleDisplayName: Jex
         # Send feedback's report key, from the build setting (HEXMobile/Feedback.xcconfig).
         BellhopReportKey: $(BELLHOP_REPORT_KEY)
         CFBundleShortVersionString: $(MARKETING_VERSION)
@@ -55,7 +74,7 @@ targets:
         # Hex words files (docs/specs/hex-words.md): AirDrop, Files and Open in Hex copy them
         # into Documents/Inbox, and the review sheet reads them (HexInbox).
         CFBundleDocumentTypes:
-          - CFBundleTypeName: Hex words file
+          - CFBundleTypeName: Jex words file
             CFBundleTypeRole: Viewer
             LSHandlerRank: Owner
             LSItemContentTypes:
@@ -63,7 +82,7 @@ targets:
         LSSupportsOpeningDocumentsInPlace: false
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: anomaly.hex.words
-            UTTypeDescription: Hex words file
+            UTTypeDescription: Jex words file
             UTTypeConformsTo:
               - public.json
             UTTypeTagSpecification:
@@ -71,8 +90,8 @@ targets:
                 - hexwords
               public.mime-type:
                 - application/vnd.anomaly.hex-words+json
-        NSMicrophoneUsageDescription: Hex turns what you say into text on this iPhone. Audio never leaves it and is deleted once it's transcribed.
-        NSSpeechRecognitionUsageDescription: Hex uses Apple's on-device speech recognition to turn what you say into text. Nothing you say is sent to a server.
+        NSMicrophoneUsageDescription: Jex turns what you say into text on this iPhone. Audio never leaves it and is deleted once it's transcribed.
+        NSSpeechRecognitionUsageDescription: Jex uses Apple's on-device speech recognition to turn what you say into text. Nothing you say is sent to a server.
         NSSupportsLiveActivities: true
         ITSAppUsesNonExemptEncryption: false
         UIBackgroundModes:
@@ -92,16 +111,24 @@ targets:
       base:
         ASSETCATALOG_COMPILER_ACCENT_COLOR_NAME: AccentColor
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        CODE_SIGN_STYLE: Automatic
-        CODE_SIGN_ENTITLEMENTS: HEXMobile/HEXMobile.entitlements
+        CODE_SIGN_STYLE: $(HEX_CODE_SIGN_STYLE)
+        PROVISIONING_PROFILE_SPECIFIER: $(HEX_PROFILE_APP)
+        CODE_SIGN_ENTITLEMENTS: $(HEX_APP_ENTITLEMENTS)
         CURRENT_PROJECT_VERSION: 1
         GENERATE_INFOPLIST_FILE: NO
         MARKETING_VERSION: 9.0.0
         TARGETED_DEVICE_FAMILY: "1"
         OTHER_LDFLAGS: $(inherited) -weak_framework FoundationModels
         OTHER_SWIFT_FLAGS: $(inherited) -Xfrontend -disable-autolink-framework -Xfrontend FoundationModels
-        PRODUCT_BUNDLE_IDENTIFIER: anomaly.hex.mobile
+        PRODUCT_BUNDLE_IDENTIFIER: $(HEX_BUNDLE_ID_PREFIX)
         PRODUCT_NAME: HEX
+    # Jex, not Hex, wherever a person reads it (scripts/check-jex-name.py): the sources before
+    # they compile, and the built app's plists and compiled strings after.
+    preBuildScripts:
+      - name: Check the Jex name in sources
+        basedOnDependencyAnalysis: false
+        script: |
+          /usr/bin/python3 "$SRCROOT/scripts/check-jex-name.py" source "$SRCROOT"
     postBuildScripts:
       - name: Audit public privacy boundary
         basedOnDependencyAnalysis: false
@@ -109,6 +136,10 @@ targets:
           if [ "$CONFIGURATION" = "Release" ]; then
             "$SRCROOT/../scripts/audit-ios-privacy.sh" "$TARGET_BUILD_DIR/$WRAPPER_NAME"
           fi
+      - name: Check the Jex name in the built app
+        basedOnDependencyAnalysis: false
+        script: |
+          /usr/bin/python3 "$SRCROOT/scripts/check-jex-name.py" bundle "$TARGET_BUILD_DIR/$WRAPPER_NAME"
     scheme:
       gatherCoverageData: false
       testTargets:
@@ -122,15 +153,19 @@ targets:
       # The app's String Catalog, so the keyboard's words (the Hex key menu first) follow
       # the iPhone's language where Hex is translated.
       - HEXMobile/Localizable.xcstrings
+      # Jex: the neural language model, copied in from outside the repository (ios/NeuralLM/README.md).
+      - path: NeuralLM/jex-lm.bin
+        optional: true
+        buildPhase: resources
     dependencies:
       # Dictation › Speech model in keyboard: Parakeet in the keyboard (KeyboardParakeet).
       - package: FluidAudio
     info:
       path: HEXKeyboard/Info.plist
       properties:
-        CFBundleDisplayName: Hex Keyboard
-        NSMicrophoneUsageDescription: Hex turns what you say into text on this iPhone. Audio never leaves it and is deleted once it's transcribed.
-        NSSpeechRecognitionUsageDescription: Hex uses Apple's on-device speech recognition to turn what you say into text. Nothing you say is sent to a server.
+        CFBundleDisplayName: Jex
+        NSMicrophoneUsageDescription: Jex turns what you say into text on this iPhone. Audio never leaves it and is deleted once it's transcribed.
+        NSSpeechRecognitionUsageDescription: Jex uses Apple's on-device speech recognition to turn what you say into text. Nothing you say is sent to a server.
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
@@ -144,14 +179,15 @@ targets:
     settings:
       base:
         APPLICATION_EXTENSION_API_ONLY: YES
-        CODE_SIGN_ENTITLEMENTS: HEXKeyboard/HEXKeyboard.entitlements
+        CODE_SIGN_ENTITLEMENTS: $(HEX_KEYBOARD_ENTITLEMENTS)
         COREML_CODEGEN_LANGUAGE: None
-        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_STYLE: $(HEX_CODE_SIGN_STYLE)
+        PROVISIONING_PROFILE_SPECIFIER: $(HEX_PROFILE_KEYBOARD)
         CURRENT_PROJECT_VERSION: 1
         GENERATE_INFOPLIST_FILE: NO
         MARKETING_VERSION: 9.0.0
         TARGETED_DEVICE_FAMILY: "1"
-        PRODUCT_BUNDLE_IDENTIFIER: anomaly.hex.mobile.keyboard
+        PRODUCT_BUNDLE_IDENTIFIER: $(HEX_BUNDLE_ID_PREFIX).keyboard
         PRODUCT_NAME: HEXKeyboard
         SKIP_INSTALL: YES
   HEXWidgets:
@@ -164,7 +200,7 @@ targets:
     info:
       path: HEXWidgets/Info.plist
       properties:
-        CFBundleDisplayName: Hex
+        CFBundleDisplayName: Jex
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
@@ -172,12 +208,13 @@ targets:
     settings:
       base:
         APPLICATION_EXTENSION_API_ONLY: YES
-        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_STYLE: $(HEX_CODE_SIGN_STYLE)
+        PROVISIONING_PROFILE_SPECIFIER: $(HEX_PROFILE_WIDGETS)
         CURRENT_PROJECT_VERSION: 1
         GENERATE_INFOPLIST_FILE: NO
         MARKETING_VERSION: 9.0.0
         TARGETED_DEVICE_FAMILY: "1"
-        PRODUCT_BUNDLE_IDENTIFIER: anomaly.hex.mobile.widgets
+        PRODUCT_BUNDLE_IDENTIFIER: $(HEX_BUNDLE_ID_PREFIX).widgets
         PRODUCT_NAME: HEXWidgets
         SKIP_INSTALL: YES
   HEXMobileTests:
@@ -200,6 +237,9 @@ targets:
     settings:
       base:
         BUNDLE_LOADER: $(TEST_HOST)
+        # Jex: Swift 6.3.3 (Xcode 26.6) rejects or crashes on nested test helpers that mutate
+        # captured vars; the test target compiles in Swift 5 mode, the app and keyboard stay on 6.
+        SWIFT_VERSION: 5.0
         CODE_SIGN_STYLE: Automatic
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: anomaly.hex.mobile.tests
@@ -240,7 +280,7 @@ targets:
         # Hex words files (docs/specs/hex-words.md): AirDrop, Files and Open in Hex copy them
         # into Documents/Inbox, and the review sheet reads them (HexInbox).
         CFBundleDocumentTypes:
-          - CFBundleTypeName: Hex words file
+          - CFBundleTypeName: Jex words file
             CFBundleTypeRole: Viewer
             LSHandlerRank: Owner
             LSItemContentTypes:
@@ -248,7 +288,7 @@ targets:
         LSSupportsOpeningDocumentsInPlace: false
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: anomaly.hex.words
-            UTTypeDescription: Hex words file
+            UTTypeDescription: Jex words file
             UTTypeConformsTo:
               - public.json
             UTTypeTagSpecification:
@@ -256,8 +296,8 @@ targets:
                 - hexwords
               public.mime-type:
                 - application/vnd.anomaly.hex-words+json
-        NSMicrophoneUsageDescription: Hex turns what you say into text on this iPhone. Audio never leaves it and is deleted once it's transcribed.
-        NSSpeechRecognitionUsageDescription: Hex uses Apple's on-device speech recognition to turn what you say into text. Nothing you say is sent to a server.
+        NSMicrophoneUsageDescription: Jex turns what you say into text on this iPhone. Audio never leaves it and is deleted once it's transcribed.
+        NSSpeechRecognitionUsageDescription: Jex uses Apple's on-device speech recognition to turn what you say into text. Nothing you say is sent to a server.
         NSSupportsLiveActivities: true
         ITSAppUsesNonExemptEncryption: false
         UIBackgroundModes:
@@ -311,8 +351,8 @@ targets:
       path: HEXResearchKeyboard/Info.plist
       properties:
         CFBundleDisplayName: Hex Research Keyboard
-        NSMicrophoneUsageDescription: Hex turns what you say into text on this iPhone. Audio never leaves it and is deleted once it's transcribed.
-        NSSpeechRecognitionUsageDescription: Hex uses Apple's on-device speech recognition to turn what you say into text. Nothing you say is sent to a server.
+        NSMicrophoneUsageDescription: Jex turns what you say into text on this iPhone. Audio never leaves it and is deleted once it's transcribed.
+        NSSpeechRecognitionUsageDescription: Jex uses Apple's on-device speech recognition to turn what you say into text. Nothing you say is sent to a server.
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:

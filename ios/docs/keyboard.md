@@ -78,16 +78,25 @@ third-party keyboard on, where that switch lands on them about half the
 time) a tap opens iOS's keyboard list, as the globe's hold does, to pick
 Apple's. Where Apple's keyboard is split (the Duo unfolded and upright, where the
 switch can end the app) it always opens the list. It needs no Full Access, which only Paste does.
-**Passwords** (a key, and the word) shows the same way in an empty field iOS marks as a username,
-password or new password, by the same route: iOS offers saved logins (Passwords, and password
+**Passwords** (a key, and the word) shows the same way in a field iOS marks as a username,
+password, new password or (Jex) email address, or one with an email keyboard and no content type
+(Safari's `type="email"`), empty or not (Paste beside it still needs an empty field), by the same route: iOS offers saved logins (Passwords, and password
 managers' AutoFill extensions such as Bitwarden's) only in Apple's keyboard's bar. In practice
 Hex sees only web usernames (Safari's `autocomplete="username"`, iOS 26.5 and 27.2 simulators):
 iOS brings its own keyboard, with its Passwords bar, to a native `.username` field and to every
 secure field, and comes back to Hex in the next ordinary field. Under Hex, Safari's own sign-in
 sheet (Fill Password) still covers the keyboard as it does Apple's, and the field's menu offers
-AutoFill › Passwords (on the simulator that item showed no list under either keyboard). An
-email field gets no chip: a keyboard sees only its own field's traits and can't tell a login
-form's from any other. With only Hex (or Hex and Emoji) there is nothing to switch to and no
+AutoFill › Passwords (on the simulator that item showed no list under either keyboard). Upstream
+gave an email field no chip, since a keyboard sees only its own field's traits and can't tell a
+login form's from any other; Jex shows it there (most sites sign in with an email, and Apple's
+keyboard offers AutoFill in every email field), and keeps it once Safari has filled in a
+remembered address. Jex on the iOS 26.5 simulator, a Safari page with six fields: Jex stayed in
+`autocomplete="username"`, `type="email"` with `autocomplete="username"` or `"email"` or none, and
+a plain text field named email, with the chip in all but the plain one; the password field got
+Apple's keyboard and its Passwords bar; one tap on the chip in the email field (Jex and English
+only) switched to Apple's keyboard with its Passwords bar. Settings › Keyboard › Switch for
+passwords (off by default) makes that switch by itself in an empty login field, once per field
+and only where the next keyboard is surely Apple's (`PasswordsHandOver`). With only Hex (or Hex and Emoji) there is nothing to switch to and no
 chip. Deciding reads only whether the field is empty, as Paste does; nothing in these fields
 is typed, read or logged beyond what Hex already skipped. When iOS prompts
 Allow Paste (read ≥ 0.3 s) or refuses a paste read, the strip shows a
@@ -1093,6 +1102,19 @@ number row shrinks with the others (`KeyboardMetrics.fitted`). The iPad keeps Ap
 for now: its docked keyboards would need Apple's own number row on the 13-inch and room
 above the strip on the others. There the switch is hidden (Hex is an iPhone app, so the page
 reads the device's model, not its idiom), and Key flicks takes its place.
+
+**Key hints (Jex).** On an iPhone the letter keys carry Gboard-style hints: a small muted
+character in each keycap's top-right corner (8.5 pt at white 0.66, the ink's right edge 5.2 pt in
+from the keycap's so narrow marks don't float, and a digit's top 3 pt down), 1 to 0 over row 1,
+@ # $ % & - ( ) : over row 2 and " ' , . ! ? / over row 3 (`KeyboardHints`). English on QWERTY
+only, the rows they were read on; other languages and layouts keep Apple's long presses. With
+Number row on, row 1 keeps none. Held, a key opens its callout on the hint, under the
+finger, then its own letter and accents (Quick accents, when on, still opens on the main
+accent). Let go in place and the hint goes in as a typed character, as a flick does: a mark
+after a word corrects it, a digit is just a digit (typing logs: `insert` `src: hint`). The keys'
+frames don't change, so Spatial autocorrect and swipes see the same keyboard. The space bar
+names the keyboard's language when nothing else does (Gboard's "English"). The docked iPad keeps
+Apple's key flicks instead.
 
 ## Web search fields (full keyboard)
 

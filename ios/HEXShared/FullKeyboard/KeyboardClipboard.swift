@@ -22,8 +22,8 @@ enum KeyboardClipboardOffer: Equatable {
     /// opens iOS's keyboard list, where a switch to the next keyboard could land elsewhere
     /// (`KeyboardInputModes.route`).
     case code(canPaste: Bool, opensList: Bool = false)
-    /// An empty field iOS marks as a username or password (`KeyboardClipboardTracker.expectsLogin`)
-    /// with Apple's keyboard among the user's keyboards: the Passwords chip takes the person
+    /// A field iOS marks as a username, password or email (`KeyboardClipboardTracker.expectsLogin`),
+    /// empty or not, with Apple's keyboard among the user's keyboards: the Passwords chip takes the person
     /// there, by Code from Messages' route, since iOS offers saved logins (Passwords, and
     /// managers' AutoFill extensions) only in Apple's keyboard's bar.
     case passwords(canPaste: Bool, opensList: Bool = false)
@@ -101,6 +101,40 @@ enum KeyboardInputModes {
     }
 }
 
+/// Settings › Keyboard › Switch for passwords (Jex, off by default): in a login field Jex goes
+/// to Apple's keyboard by itself, where iOS's AutoFill bar offers saved logins (Passwords, and
+/// managers' AutoFill extensions such as 1Password), as a tap on the Passwords chip would. Only
+/// where the switch to the next keyboard is sure to land on Apple's (`KeyboardInputModes.route`
+/// is `.next`: no Emoji or other third-party keyboard in the list, and Apple's keyboard not
+/// split), only in an empty field UIKit names (`documentIdentifier`), and once per field: switching back to Jex in the same field,
+/// or within `cooldown` of the last switch, keeps Jex, so it never bounces. Remembered in the
+/// App Group, as the keyboard's process can restart between the two keyboards.
+struct PasswordsHandOver {
+    static let cooldown: TimeInterval = 20
+
+    private enum Key {
+        static let field = "keyboard.passwords.switchedField"
+        static let at = "keyboard.passwords.switchedAt"
+    }
+
+    private let defaults: UserDefaults?
+
+    init(defaults: UserDefaults? = KeyboardBridge.sharedDefaults) {
+        self.defaults = defaults
+    }
+
+    /// Whether to switch now; true records the switch.
+    func claim(offer: KeyboardClipboardOffer?, fieldIsEmpty: Bool, enabled: Bool, field: UUID?, now: Date = Date()) -> Bool {
+        // A field UIKit doesn't name can't be told from the last one: Jex stays.
+        guard enabled, fieldIsEmpty, let field, case .passwords(_, false)? = offer else { return false }
+        if let at = defaults?.object(forKey: Key.at) as? Date, abs(now.timeIntervalSince(at)) < Self.cooldown { return false }
+        if defaults?.string(forKey: Key.field) == field.uuidString { return false }
+        defaults?.set(field.uuidString, forKey: Key.field)
+        defaults?.set(now, forKey: Key.at)
+        return true
+    }
+}
+
 /// Remembers which copy the keyboard first noticed and which one it already pasted, in
 /// the App Group, so the offer survives the keyboard process restarting between apps.
 @MainActor
@@ -114,7 +148,7 @@ struct KeyboardClipboardTracker {
 
     /// The strip's pointer to the setting that stops Allow Paste.
     static var allowPasteHint: String {
-        String(localized: "Settings › Apps › Hex › Paste from Other Apps › Allow")
+        String(localized: "Settings › Apps › Jex › Paste from Other Apps › Allow")
     }
 
     /// The two-line tappable strip notice after iOS asks Allow Paste or refuses a read:
@@ -128,7 +162,7 @@ struct KeyboardClipboardTracker {
     }
 
     static var allowPasteHintAnnouncement: String {
-        String(localized: "To paste without being asked, go to Settings, Apps, Hex, Paste from Other Apps, and choose Allow.")
+        String(localized: "To paste without being asked, go to Settings, Apps, Jex, Paste from Other Apps, and choose Allow.")
     }
 
     private enum Key {
@@ -167,27 +201,36 @@ struct KeyboardClipboardTracker {
         pasteboard: UIPasteboard = .general,
         now: Date = Date()
     ) -> KeyboardClipboardOffer? {
-        guard fieldIsEmpty else { return nil }
         // Without Full Access a keyboard can't use the clipboard at all.
-        let fresh = hasFullAccess && hasFreshCopy(pasteboard: pasteboard, now: now)
+        let fresh = { hasFullAccess && fieldIsEmpty && self.hasFreshCopy(pasteboard: pasteboard, now: now) }
+        // Jex: Passwords stays in a login field once something is typed or filled in (Safari
+        // keeps a remembered email there), as Apple's bar keeps offering logins; a username or
+        // email field's word suggestions are worth less than the way to AutoFill.
+        if Self.expectsLogin(textContentType: textContentType, keyboardType: keyboardType),
+           let route = appleKeyboardRoute(false) {
+            return .passwords(canPaste: fresh(), opensList: route == .list || !canSwitchKeyboard)
+        }
+        guard fieldIsEmpty else { return nil }
         if Self.expectsCode(textContentType: textContentType, keyboardType: keyboardType, autocorrectionType: autocorrectionType),
            let route = appleKeyboardRoute(Self.isNumberPad(keyboardType)) {
-            return .code(canPaste: fresh, opensList: route == .list || !canSwitchKeyboard)
+            return .code(canPaste: fresh(), opensList: route == .list || !canSwitchKeyboard)
         }
-        if Self.expectsLogin(textContentType: textContentType), let route = appleKeyboardRoute(false) {
-            return .passwords(canPaste: fresh, opensList: route == .list || !canSwitchKeyboard)
-        }
-        return fresh ? .paste : nil
+        return fresh() ? .paste : nil
     }
 
-    /// A username, password or new-password field. In practice Hex meets only usernames, and
-    /// only on the web (Safari's `autocomplete="username"`, iOS 26.5 and 27.2): iOS brings its own
-    /// keyboard to a native `.username` field and to every secure one. An email field can't be
-    /// told apart from one outside a login form (a keyboard sees only its own field's traits),
-    /// so it gets no chip.
-    static func expectsLogin(textContentType: UITextContentType?) -> Bool {
-        guard let textContentType else { return false }
-        return [.username, .password, .newPassword].contains(textContentType)
+    /// A field where iOS would offer saved logins in Apple's keyboard's bar: a username,
+    /// password or new-password field, and (Jex) an email field, by its content type or its email
+    /// keyboard. iOS brings its own keyboard to every secure field (Apple's Custom Keyboard guide)
+    /// and, by its AutoFill heuristics, to native fields it recognises as a login's, so Jex meets
+    /// login fields mostly on the web: Safari's `autocomplete="username"` or `"email"`, and
+    /// `type="email"`. Most sites sign in with an email address, which upstream left out because a
+    /// keyboard can't tell a login form's email field from another; Jex shows the chip there too,
+    /// as Apple's keyboard offers AutoFill (logins, your addresses) in every email field.
+    static func expectsLogin(textContentType: UITextContentType?, keyboardType: UIKeyboardType? = nil) -> Bool {
+        if let textContentType {
+            return [.username, .password, .newPassword, .emailAddress].contains(textContentType)
+        }
+        return keyboardType == .emailAddress
     }
 
     /// A `.oneTimeCode` field with a number pad, or with autocorrection set either way: WebKit

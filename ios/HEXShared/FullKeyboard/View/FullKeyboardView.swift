@@ -94,7 +94,7 @@ final class FullKeyboardView: UIView {
     private var keyTicks = UIImpactFeedbackGenerator(style: FullKeyboardView.keyTickStyle(.light))
     /// Settings › Labs › Steadier key haptics (on by default): drives key ticks directly
     /// through `CHHapticEngine` instead of `keyTicks`.
-    var usesCoreHapticsKeyTicks = true
+    var usesCoreHapticsKeyTicks = false
     var coreHapticsTicks: CoreHapticsKeyTickDriver?
 
     func activeCoreHapticsTicks() -> CoreHapticsKeyTickDriver {
@@ -126,11 +126,16 @@ final class FullKeyboardView: UIView {
         return feedback
     }()
     let clipboard = KeyboardClipboardTracker()
-    /// Settings › Labs › Keyboard › Clipboard history (`FullKeyboardView+Clipboard.swift`).
+    /// Settings › Keyboard › Clipboard history (`FullKeyboardView+Clipboard.swift`).
     var clipboardHistoryOverride: Bool? { didSet { syncClipboardHistory(checkPasteboard: false); refreshStrip() } }
     var clipboardStore: ClipboardHistoryStore = .shared
     lazy var clipboardReader = ClipboardHistoryReader(store: clipboardStore, tracker: clipboard)
     var clipboardPanel: ClipboardPanelView?
+    /// Where the switch to the next keyboard lands (`KeyboardInputModes.route`); tests pass their own.
+    var appleKeyboardRoute: (_ numberPad: Bool) -> KeyboardInputModes.Route? = { KeyboardInputModes.route(numberPad: $0) }
+    /// Settings › Keyboard › Switch for passwords (`PasswordsHandOver`), cached by `syncSettings`.
+    var switchesForPasswords = false
+    var passwordsHandOver = PasswordsHandOver()
     /// What the strip's Paste chip offers now.
     var stripOffer: KeyboardClipboardOffer?
     /// Settings › Labs › Hide word suggestions: the strip keeps its height, chips,
@@ -338,6 +343,7 @@ final class FullKeyboardView: UIView {
             StripMotion.animatesSuggestions = initialSettings.animateSuggestions
             engine.trackpadSelectionState.enabled = initialSettings.twoThumbSelection
             engine.trackpadSelectionState.hapticsEnabled = initialSettings.trackpadHaptics
+            engine.trackpad2D = initialSettings.trackpad2D
             usesCoreHapticsKeyTicks = initialSettings.coreHapticsKeyTicks
             engine.deletesSwipedWordsLetterByLetter = initialSettings.deletesSwipedWordsLetterByLetter
             engine.quickAccentsEnabled = initialSettings.quickAccents
@@ -597,9 +603,10 @@ final class FullKeyboardView: UIView {
     }
 
     /// With two or more languages the space bar names the keyboard's; otherwise, with Full
-    /// Access, the dictation language's.
+    /// Access, the dictation language's; else (Jex, as Gboard's) the keyboard's language.
     private func refreshSpaceLabel() {
         plane.spaceLabel = languages.spaceLabel ?? (model.hasFullAccess ? model.languageSummary : nil)
+            ?? (KeyboardHints.isEnabled ? languages.current.shortName : nil)
     }
 
     /// Fixtures pin where the Hex key sits; otherwise Settings › Keyboard › Hex key.
@@ -901,10 +908,19 @@ final class FullKeyboardView: UIView {
             autocorrectionType: engine.target.autocorrectionType,
             fieldIsEmpty: fieldIsEmpty,
             hasFullAccess: model.hasFullAccess,
-            canSwitchKeyboard: currentPosture.map { !$0.splitsKeyboard } ?? false
+            canSwitchKeyboard: currentPosture.map { !$0.splitsKeyboard } ?? false,
+            appleKeyboardRoute: appleKeyboardRoute
         )
         if hidesPasteInPasswordField, clipboardOffer == .paste {
             clipboardOffer = nil
+        }
+        if hostController != nil, passwordsHandOver.claim(
+            offer: clipboardOffer, fieldIsEmpty: fieldIsEmpty, enabled: switchesForPasswords,
+            field: engine.target.documentIdentifier
+        ) {
+            // Settings › Keyboard › Switch for passwords: to Apple's keyboard, where AutoFill shows.
+            typingLog?.ui("passwords_auto")
+            DispatchQueue.main.async { [weak self] in self?.hostController?.advanceToNextInputMode() }
         }
         // A dictation that didn't go in by itself comes before a copy, but not in a code field.
         if model.hasFullAccess, model.offeredDictation != nil {
@@ -961,7 +977,7 @@ final class FullKeyboardView: UIView {
     /// Hex, and ✕.
     var dictationBlockNotice: KeyboardStripNotice? {
         guard model.hasFullAccess, let block = model.dictationBlock else { return nil }
-        return KeyboardStripNotice(title: block.line, detail: "", button: block.opensHex ? String(localized: "Open Hex") : "", dismissible: true)
+        return KeyboardStripNotice(title: block.line, detail: "", button: block.opensHex ? String(localized: "Open Jex") : "", dismissible: true)
     }
 
     /// The notice's ✕ puts away the notice that shows.
@@ -984,7 +1000,7 @@ final class FullKeyboardView: UIView {
     /// the fix, and Open Hex, which opens Settings › Dictation.
     private var translationNotice: KeyboardStripNotice? {
         guard model.hasFullAccess, let note = model.translationNote else { return nil }
-        return KeyboardStripNotice(title: TranslationFailure.note, detail: note.fix, button: String(localized: "Open Hex"), dismissible: true)
+        return KeyboardStripNotice(title: TranslationFailure.note, detail: note.fix, button: String(localized: "Open Jex"), dismissible: true)
     }
 
     func refreshRecordingPanel() {

@@ -1,6 +1,6 @@
 import UIKit
 
-/// Settings › Labs › Keyboard › Clipboard history inside `FullKeyboardView`, mirroring
+/// Settings › Keyboard › Clipboard history inside `FullKeyboardView`, mirroring
 /// `FullKeyboardView+Emoji.swift`: swaps `ClipboardPanelView` over the strip and key plane at the
 /// exact same frame/height so the keyboard never jumps height.
 @MainActor
@@ -13,13 +13,12 @@ extension FullKeyboardView {
         clipboardPanel != nil
     }
 
-    /// True in password, login, OTP, or card-number fields: stops capture and hides panel & chip.
+    /// Incognito and sensitive fields stop capture and hide history without deleting old clips.
     var isSensitiveClipboardField: Bool {
-        ClipboardPrivacy.isSensitiveField(
+        clipboardStore.settings.isIncognito || ClipboardPrivacy.isSensitiveField(
             isSecureTextEntry: engine.target.isSecureTextEntry,
             textContentType: engine.target.textContentType,
-            keyboardType: engine.target.keyboardType,
-            autocorrectionType: engine.target.autocorrectionType
+            keyboardType: engine.target.keyboardType
         )
     }
 

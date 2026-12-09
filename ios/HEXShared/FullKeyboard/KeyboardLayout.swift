@@ -44,6 +44,9 @@ nonisolated struct KeyboardKey: Equatable, Sendable {
     /// What pulling the key down types, drawn small above its label: Apple's key flicks on a
     /// docked iPad (`KeyboardFlicks`); nil elsewhere.
     var flick: String?
+    /// Jex: Gboard's hint on an iPhone's letter key, drawn small in its top-right corner and
+    /// offered first when the key is held (`KeyboardHints`); nil elsewhere.
+    var hint: String?
 
     var character: String? {
         if case .character(let text) = kind { return text }
@@ -720,10 +723,12 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
                 dvorakPunctuation: self.dvorakPunctuation,
                 commaPeriodKeys: self.commaPeriodKeys
             )
-            self.keys = built.keys
+            var keys = built.keys
+            if metrics.pad == nil { KeyboardHints.add(to: &keys, layer: layer, language: language, numberRow: metrics.numberRowHeight > 0) }
+            self.keys = keys
             self.split = built.split
         } else {
-            self.keys = Self.buildKeys(
+            var keys = Self.buildKeys(
                 width: width,
                 metrics: metrics,
                 layer: layer,
@@ -738,6 +743,8 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
                 dvorakPunctuation: self.dvorakPunctuation,
                 commaPeriodKeys: self.commaPeriodKeys
             )
+            if metrics.pad == nil { KeyboardHints.add(to: &keys, layer: layer, language: language, numberRow: metrics.numberRowHeight > 0) }
+            self.keys = keys
             self.split = nil
         }
     }

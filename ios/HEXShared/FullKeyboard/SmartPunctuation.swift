@@ -161,13 +161,13 @@ extension FullKeyboardEngine {
         target.documentContextBeforeInput.map(SmartPunctuation.plain)
     }
 
-    /// Smart quotes in this field: a text or web search field that doesn't turn them off.
+    /// Curl only prose quotes. Search syntax needs the ASCII character the user tapped.
     var smartQuotes: Bool {
-        field.takesWords && target.isSecureTextEntry != true && SmartPunctuation.isOn(target.smartQuotesType)
+        field == .text && !needsLiteralText && SmartPunctuation.isOn(target.smartQuotesType)
     }
 
     var smartDashes: Bool {
-        field.takesWords && target.isSecureTextEntry != true && SmartPunctuation.isOn(target.smartDashesType)
+        field == .text && !needsLiteralText && SmartPunctuation.isOn(target.smartDashesType)
     }
 
     /// `text` as it goes into the field, after `previous` (the character before the cursor in

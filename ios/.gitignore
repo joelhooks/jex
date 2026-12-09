@@ -1,0 +1,2 @@
+# Jex: the neural language model is copied in at build time, never committed (NeuralLM/README.md).
+NeuralLM/*.bin

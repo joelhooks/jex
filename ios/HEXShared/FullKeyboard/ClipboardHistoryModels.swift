@@ -374,28 +374,14 @@ nonisolated enum ClipboardPrivacy {
     static func isSensitiveField(
         isSecureTextEntry: Bool?,
         textContentType: UITextContentType?,
-        keyboardType: UIKeyboardType? = nil,
-        autocorrectionType: UITextAutocorrectionType? = nil
+        keyboardType: UIKeyboardType? = nil
     ) -> Bool {
-        if isSecureTextEntry == true { return true }
+        // A keyboard cannot tell an email sign-in from any other email field.
+        // Keep history off there independently of whether the Passwords chip is offered.
+        if isSecureTextEntry == true || keyboardType == .emailAddress { return true }
         guard let textContentType else { return false }
-        if textContentType == .password
-            || textContentType == .newPassword
-            || textContentType == .oneTimeCode
-            || textContentType == .creditCardNumber {
-            return true
-        }
-        if KeyboardClipboardTracker.expectsLogin(textContentType: textContentType) {
-            return true
-        }
-        if KeyboardClipboardTracker.expectsCode(
-            textContentType: textContentType,
-            keyboardType: keyboardType,
-            autocorrectionType: autocorrectionType
-        ) {
-            return true
-        }
-        return false
+        return [.password, .newPassword, .oneTimeCode, .creditCardNumber, .username, .emailAddress]
+            .contains(textContentType)
     }
 
     /// Stricter check for password/secure fields specifically (hides Paste chip too when Lab is on).
