@@ -1,142 +1,197 @@
-# Hex
+# Jex
 
-<a href="https://opencode.ai"><picture><source media="(prefers-color-scheme: dark)" srcset="https://opencode.ai/brand/badges/opencode-built-with-g-dark-20.svg"><img alt="Built with OpenCode" src="https://opencode.ai/brand/badges/opencode-built-with-g-light-20.svg" height="20" /></picture></a>
+Jex is an iOS keyboard fork of [anomalyco/hex](https://github.com/anomalyco/hex) (MIT), built for local on-device voice dictation and fast everyday typing.
 
-Hex is local voice dictation for Mac, Windows and Linux. Hold a key, speak, and
-it pastes.
+> **No third-party weights or binaries are distributed in this repository.**
+> Jex builds and runs out of the box on Hex's built-in typing model and on-device speech models. If you want the optional neural next-word/context LSTM (`jex-lm.bin`), see [Optional neural language model](#optional-neural-language-model-jex-lmbin) below for how to extract and convert it yourself from a signed Gboard Android APK.
 
-## How it works
+## What Jex adds over upstream Hex iOS
 
-- hold the shortcut, speak, then let go
-- Hex transcribes on your device and pastes into whatever app you're in
-- the first run downloads a speech model; after that nothing leaves your machine
-- experimental features live in Labs, at the bottom of the sidebar
+- **Gboard-style key hints** on English QWERTY letter keys (`1–0`, `@#$%&-():`, `"' ,.!?/`), with long-press callouts opening directly on the hint.
+- **Space-bar cursor control** with a fixed character grid horizontally and line-by-line vertical movement (including across one-sided/nil proxy context at paragraph edges), plus configurable cursor speed and long-press delay.
+- **Optional neural context LM (`ContextLanguageModel`)** that runs a compact int8 word-level LSTM over the sentence so far (via Accelerate, mmapped) to blend with Hex's spatial decoder and power next-word predictions in the strip.
+- **Protected-field fencing & Passwords chip:** username, email, one-time-code, and card fields stay literal (no autocorrect or clipboard-history leakage), with a quick Passwords chip on sign-in fields to hand off to Apple's AutoFill keyboard.
+- **Incognito mode** (nothing learned or kept while enabled), opt-in **Clipboard History**, swipe learning from tapped words, one-shot keep, and a pruned Labs surface.
 
-## What it does
+---
 
-- hold the shortcut to dictate, or set Shortcut mode to Tap to start and stop
-  with a press
-- the text lands at the cursor in whatever app you're in
-- Option-Shift-V pastes the last dictation again (Ctrl-Alt-V on Windows and Linux)
-- History keeps your dictations, searchable, for 7 days by default
-- Output runs every dictation through steps you choose (word replacements,
-  built-in cleanups, your own scripts, an optional OpenCode rewrite), with
-  different steps per app or website
-- Vocabulary is one list of names Hex should know; Whisper and Qwen3-ASR read
-  it while transcribing, Parakeet models read it with Labs › Vocabulary help
-  on, and the OpenCode rewrite uses it
-- Annotate records the screen while you draw and talk, on macOS, Linux and
-  Windows (GNOME Wayland needs Labs › Annotate on GNOME)
-- an authenticated local API and the [TypeScript SDK](sdk/typescript/README.md)
-  transcribe with the same model, for your own tools
-- Meetings records a call and writes the transcript on macOS, Windows and Linux (off by default)
+## Full installation instructions (iOS)
 
-Output and History:
+### Prerequisites
 
-<img src="docs/images/output.png" width="600" alt="Hex output: the steps every dictation runs, a Try box, and different steps per app">
+- macOS with **Xcode 26+** and iOS 18+ SDK (iOS 26+ recommended for in-keyboard Apple Speech dictation)
+- **[XcodeGen](https://github.com/yonaskolb/XcodeGen) 2.46.0+** (`brew install xcodegen`)
+- An **Apple Developer account** (a paid membership is required for App Group sharing between the host app and keyboard extension; a free account can build in no-App-Group mode using `ios/Signing/none.entitlements`)
+- Optional, for converting `jex-lm.bin`: **[uv](https://docs.astral.sh/uv/)** (for `uvx`), `xz`, `python3`, and [`apkeep`](https://github.com/EFForg/apkeep) (or any verified Gboard Android APK)
 
-<img src="docs/images/history.png" width="600" alt="Hex history: past dictations, a search field, and one entry's raw transcript, app, processing and model">
-
-## Speech models
-
-Hex downloads one model the first time it runs and transcribes with it on your
-machine from then on. On an English system that's Parakeet Unified English: it
-writes while you talk, so the text is ready when you let go. Other languages
-start with the model recommended for them. That model also serves meetings and
-`hex transcribe`.
-
-Settings' picker offers more, among others:
-
-- Parakeet v3: 25 European languages, and it hears which one you speak
-- Cohere Transcribe: the fewest wrong words, in 14 languages; a big download
-- Whisper large-v3-turbo: almost any language, and it reads your vocabulary
-- Qwen3-ASR 0.6B: Chinese and 29 more, and it reads your vocabulary
-- Nemotron 3.5 ASR: writes while you talk, in 27 languages
-- Granite Speech 5.0: IBM's model, seven languages, with punctuation
-- one-language models: ivrit.ai Whisper for Hebrew, GigaAM v3 for Russian,
-  NB-Whisper for Norwegian, KB-Whisper for Swedish, QwenCleo-ASR for Egyptian
-  Arabic
-- more English models: Parakeet v2 and Underdog Bark 3.0
-
-Add a GGUF model of your own with "Add model file…" in the picker.
-
-## Downloads
-
-Stable is the current release. Dev is the newest build of `dev` and updates
-itself from the dev channel. The [changelog](https://anoma.ly/hex/changelog)
-says what each release changed.
-
-| Platform | Stable | Dev |
-| --- | --- | --- |
-| macOS (Apple silicon) | [DMG](https://anoma.ly/hex/download/macos-arm64-dmg) | [DMG](https://anoma.ly/hex/download/dev/macos-arm64-dmg) |
-| Windows x64 | [Installer](https://anoma.ly/hex/download/windows-x64-setup) | [Installer](https://anoma.ly/hex/download/dev/windows-x64-setup) |
-| Windows ARM64 | [Installer](https://anoma.ly/hex/download/windows-arm64-setup) | [Installer](https://anoma.ly/hex/download/dev/windows-arm64-setup) |
-| Linux x86_64 | [Executable](https://anoma.ly/hex/download/linux-x64) | [Executable](https://anoma.ly/hex/download/dev/linux-x64) |
-| Linux x86_64 (Debian, Ubuntu) | [.deb](https://anoma.ly/hex/download/linux-x64-deb) | [.deb](https://anoma.ly/hex/download/dev/linux-x64-deb) |
-| Linux x86_64 (Fedora, openSUSE) | [.rpm](https://anoma.ly/hex/download/linux-x64-rpm) | [.rpm](https://anoma.ly/hex/download/dev/linux-x64-rpm) |
-| Linux ARM64 | [Executable](https://anoma.ly/hex/download/linux-arm64) | [Executable](https://anoma.ly/hex/download/dev/linux-arm64) |
-| Linux ARM64 (Debian, Ubuntu) | [.deb](https://anoma.ly/hex/download/linux-arm64-deb) | [.deb](https://anoma.ly/hex/download/dev/linux-arm64-deb) |
-| Linux ARM64 (Fedora, openSUSE) | [.rpm](https://anoma.ly/hex/download/linux-arm64-rpm) | [.rpm](https://anoma.ly/hex/download/dev/linux-arm64-rpm) |
-
-Or install with:
-
-- Homebrew: `brew install --cask anomalyco/tap/hex`
-- AUR: `yay -S hex-bin`
-- install script (Linux): `curl -fsSL https://anoma.ly/hex/install-linux.sh | sh`
-- Nix (Linux): `nix profile add github:anomalyco/hex`
-
-## Command line
-
-`hex transcribe meeting.m4a` prints a recording's transcript, whether or not
-the app is running. It reads WAV, AIFF, CAF, FLAC, MP3, AAC, Ogg, WebM, MKV, and
-MP4/M4A/MOV, including a video's soundtrack. The same `hex` controls the
-running app (`hex status`, `hex dictation`, `hex settings`); see
-[`docs/cli.md`](docs/cli.md).
-
-On macOS the CLI is inside the app. Homebrew links it for you; otherwise link
-it somewhere on your `PATH` that you own:
+### 1. Clone the repo
 
 ```sh
-ln -s /Applications/Hex.app/Contents/MacOS/hex ~/.local/bin/hex
+git clone https://github.com/joelhooks/jex.git
+cd jex
 ```
 
-Linux and Windows installs put `hex` on your `PATH`.
+### 2. Configure signing, bundle IDs, and App Group
 
-## MCP server
+Jex defaults to placeholder identifiers (`com.example.jex` and `group.com.example.jex`) and Automatic signing. Replace them with your own reverse-DNS bundle ID prefix and Apple Developer Team ID:
 
-Hex includes a built-in local Model Context Protocol (MCP) server. `hex mcp`
-speaks MCP over stdio and serves the meetings Hex recorded on this machine,
-read-only. It runs against Hex's local data without launching the app, needs no
-API key, and sends no audio or text anywhere. Its tools are:
+1. Register App IDs in the Apple Developer portal (or let Xcode automatic signing register them for you):
+   - `<YOUR_PREFIX>` (host app, with **App Groups** enabled)
+   - `<YOUR_PREFIX>.keyboard` (keyboard extension, with **App Groups** enabled)
+   - `<YOUR_PREFIX>.widgets` (Live Activity / Control Center widgets)
+   - App Group identifier: `group.<YOUR_PREFIX>` assigned to both the host app and keyboard App IDs.
+2. Update the identifier in these files (replacing `com.example.jex` with your prefix):
+   - `ios/project.yml` (`DEVELOPMENT_TEAM` and `HEX_BUNDLE_ID_PREFIX`)
+   - `ios/HEXMobile/HEXMobile.entitlements` (`group.<YOUR_PREFIX>`)
+   - `ios/HEXKeyboard/HEXKeyboard.entitlements` (`group.<YOUR_PREFIX>`)
+   - `ios/HEXShared/KeyboardBridge.swift` (`KeyboardBridge.appGroup`)
+   - `ios/HEXMobile/KeyboardSetup.swift` (`KeyboardSetupMonitor.keyboardBundleID`)
 
-- `list_meetings`: recorded meetings, newest first
-- `search_transcripts`: stemmed, fuzzy, BM25-ranked search over transcripts and notes
-- `get_transcript`: a meeting as You/Them turns, optionally one time range or speaker
-- `get_meeting_notes`: the stored title and summary, when there is one
-- `get_chapters`: the topics a meeting moved through, when it has chapters
+See [`ios/Signing/README.md`](ios/Signing/README.md) for manual provisioning profile overrides and the **no-App-Group** mode (`ios/Signing/none.entitlements`, which lets the keyboard run standalone with Apple Speech if you don't have an App Group capability).
 
-Each meeting is also a `hex-meeting://<meeting_id>` resource holding its
-metadata, notes, and transcript as Markdown. Point an MCP client at it:
+### 3. Optional: neural language model (`jex-lm.bin`)
 
-```json
-{
-  "mcpServers": {
-    "hex": { "command": "hex", "args": ["mcp"] }
-  }
-}
+Jex's `ContextLanguageModel` looks for `ios/NeuralLM/jex-lm.bin` at build time (`ios/project.yml` includes it as an optional resource in both `HEXMobile` and `HEXKeyboard`, and `ios/.gitignore` keeps `ios/NeuralLM/*.bin` out of Git). **Skip this step if you want to run on Hex's built-in typing model alone.**
+
+To build `jex-lm.bin` yourself from Gboard's English (`en-840`) language pack:
+
+#### 3a. Pull a signed Gboard Android APK
+
+Download `com.google.android.inputmethod.latin` from a mirror that preserves Google's original signature, such as APKPure via [`apkeep`](https://github.com/EFForg/apkeep) or [APKMirror](https://www.apkmirror.com/apk/google-inc/gboard/):
+
+```sh
+mkdir -p /tmp/gboard-lm && cd /tmp/gboard-lm
+apkeep -a com.google.android.inputmethod.latin -d apk-pure \
+  -o acknowledge_dangers=true,arch=arm64-v8a .
 ```
 
-The tools share their queries with `hex meetings`; see
-[`docs/transcript-cli.md`](docs/transcript-cli.md) and
-[anoma.ly/hex/mcp](https://anoma.ly/hex/mcp).
+If you downloaded an `.xapk` bundle, unzip it to extract the base `com.google.android.inputmethod.latin.apk`:
 
-More docs are in [`docs/`](docs/README.md).
+```sh
+unzip -o com.google.android.inputmethod.latin*.xapk -d unpacked
+APK=unpacked/com.google.android.inputmethod.latin.apk
+```
 
-## Contributing
+Verify the APK signature before reading anything from it (treat APKs as untrusted data and never execute binaries from them):
 
-We don't take pull requests. [Open an issue](https://github.com/anomalyco/hex/issues/new/choose)
-describing the bug or idea, and our agents usually turn it around fast.
-Diagnoses, redacted logs, or diff snippets are welcome in the issue; if your
-analysis shapes the fix, we credit you in the pull request that lands it.
+```sh
+apksigner verify --print-certs "$APK"
+# Expected Google Gboard signing cert SHA-256:
+# f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83
+```
 
-MIT licensed.
+#### 3b. Read the `en-840` pack URL and checksums from the APK's manifest
+
+Gboard stores its dictionary superpacks manifest as a JSON resource inside `res/` (the obfuscated filename varies across APK releases). Extract the `en-840` (US English) entry directly from the APK zip:
+
+```sh
+python3 - "$APK" <<'PY'
+import json, sys, zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as z:
+    for info in z.infolist():
+        if not info.filename.endswith(".json") or info.file_size > 2_000_000:
+            continue
+        raw = z.read(info)
+        if b'"en-840"' not in raw or b'"metadataEntries"' not in raw:
+            continue
+        manifest = json.loads(raw)
+        for entry in manifest.get("metadataEntries", []):
+            if entry.get("locale") == "en-840":
+                print(json.dumps(entry, indent=2))
+                raise SystemExit(0)
+raise SystemExit("en-840 entry not found in APK")
+PY
+```
+
+That prints a JSON object with `url`, `checksum` (MD5 of the downloaded xz-compressed file), and `md5_checksum` (MD5 of the decompressed `.dict` file).
+
+#### 3c. Download, verify, and decompress the dictionary pack
+
+```sh
+curl -fsSL "<url from step 3b>" -o en-840.dict.xz
+
+# Verify compressed MD5 matches `checksum` (use `md5 -q` on macOS, `md5sum` on Linux):
+md5 -q en-840.dict.xz
+
+# Decompress and verify uncompressed MD5 matches `md5_checksum`:
+xz -dc en-840.dict.xz > en-840.dict
+md5 -q en-840.dict
+```
+
+#### 3d. Convert to `ios/NeuralLM/jex-lm.bin`
+
+From the root of your `jex` clone, run [`ios/scripts/convert-gboard-lm.py`](ios/scripts/convert-gboard-lm.py) via `uvx` (no global Python dependencies required):
+
+```sh
+uvx --from tflite --with numpy --with marisa-trie \
+  python -I ios/scripts/convert-gboard-lm.py \
+  /tmp/gboard-lm/en-840.dict \
+  ios/NeuralLM/jex-lm.bin \
+  --check
+```
+
+With `--check`, the script prints sample next-word predictions (for phrases like `"thank"`, `"see you"`, `"let me"`, `"I want to go"`, `"can you"`) to confirm the weights and vocabulary table decoded cleanly. The output is ~6.6 MB (`JXLM` v1 format). Clean up `/tmp/gboard-lm` once done.
+
+### 4. Generate the Xcode project and install on your iPhone
+
+```sh
+cd ios
+xcodegen generate
+```
+
+#### Option A: Install with Xcode (simplest)
+
+1. Open `ios/HEXMobile.xcodeproj` in Xcode.
+2. Select your Apple Developer Team under **Signing & Capabilities** for `HEXMobile`, `HEXKeyboard`, and `HEXWidgets` (if you didn't already set `DEVELOPMENT_TEAM` in `ios/project.yml`).
+3. Plug in your iPhone, choose the `HEXMobile` scheme and your device, and press **Run** (`⌘R`).
+
+#### Option B: Build from the command line
+
+```sh
+cd ios
+xcodegen generate
+xcodebuild -project HEXMobile.xcodeproj \
+  -scheme HEXMobile \
+  -configuration Release \
+  -destination 'generic/platform=iOS' \
+  DEVELOPMENT_TEAM=<YOUR_TEAM_ID> \
+  HEX_BUNDLE_ID_PREFIX=<YOUR_PREFIX> \
+  -archivePath build/Jex.xcarchive \
+  archive
+```
+
+For manual provisioning profiles (or CI/OTA signing), pass `HEX_CODE_SIGN_STYLE=Manual` along with `HEX_PROFILE_APP`, `HEX_PROFILE_KEYBOARD`, and `HEX_PROFILE_WIDGETS` (see [`ios/Signing/README.md`](ios/Signing/README.md)).
+
+### 5. Enable Jex on your iPhone
+
+1. Launch **Jex** once and complete onboarding (microphone permission and on-device speech model download).
+2. Open iOS **Settings › General › Keyboard › Keyboards › Add New Keyboard…** and select **Jex**.
+3. Tap **Jex** in your keyboard list and turn on **Allow Full Access** (required for on-device dictation, haptics, clipboard features, and App Group settings sharing).
+4. Switch to Jex with the globe key (`🌐`).
+
+---
+
+## Other models, assets, and benchmarks
+
+- **On-device speech & cleanup models:** Parakeet V2 (`FluidAudio`), Apple Speech, and `CleanupTaggerV3` are downloaded on demand by the host iOS app into the device container. You do not need to pre-fetch them before building.
+- **Emoji index:** Pre-generated and committed under `ios/`. If you edit `ios/scripts/emoji-aliases-en.txt`, regenerate it with `ios/scripts/build-emoji-data.py`.
+- **Unit tests (iOS Simulator):**
+  ```sh
+  cd ios
+  xcodegen generate
+  xcodebuild test -project HEXMobile.xcodeproj -scheme HEXMobile \
+    -destination "id=<SIM_UDID>"
+  ```
+- **Typing accuracy gate & replay benchmarks:**
+  - `ios/scripts/typing-gate.py` runs deterministic autocorrect benchmarks against the checked-in Tatoeba test set out of the box.
+  - To compare with and without `jex-lm.bin`, run with `JEX_NEURAL_LM=0` (`TEST_RUNNER_JEX_NEURAL_LM=0` under `xcodebuild`).
+  - To benchmark against your own sentence corpus, generate noisy tap sets with `ios/scripts/make-noisy-set.py` and point `HEX_GATE_HELD_OUT` at that directory.
+  - To replay real recorded touch/swipe datasets, see [`ios/benchmark/typing-replay/README.md`](ios/benchmark/typing-replay/README.md).
+
+---
+
+## Documentation & upstream Hex
+
+- iOS architecture, keyboard behavior, dictation, build/test, and verification docs live in [`ios/README.md`](ios/README.md) and [`ios/docs/`](ios/docs/).
+- This repository is forked from [anomalyco/hex](https://github.com/anomalyco/hex) (MIT License; see [`LICENSE`](LICENSE) and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)). Desktop (macOS/Windows/Linux) and CLI sources from upstream remain intact; see [`docs/README.md`](docs/README.md) for upstream documentation.

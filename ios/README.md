@@ -1,17 +1,21 @@
-# Hex for iPhone
+# Jex (Hex for iPhone fork)
 
-**Status:** Internal TestFlight app (`HEXMobile`), custom keyboard extension
-(`HEXKeyboard`), and Live Activity + Control Center widget extension
-(`HEXWidgets`). Dictation runs on the iPhone: Apple Speech on iOS 26+
+**Status:** Self-built iOS keyboard fork of [anomalyco/hex](https://github.com/anomalyco/hex)
+(`HEXMobile` host app, `HEXKeyboard` custom keyboard extension, and `HEXWidgets` Live Activity +
+Control Center widget extension). For end-to-end setup, signing, and optional neural LM
+(`jex-lm.bin`) extraction instructions, start with the root [`README.md`](../README.md).
+
+Dictation runs on the iPhone: Apple Speech on iOS 26+
 (`SpeechTranscriber`, or `DictationTranscriber` for the languages it lacks),
 FluidAudio Parakeet V2 (iOS 18+, English), and `SFSpeechRecognizer` before
 iOS 26. The keyboard dictates by itself on iOS 26+ (in-keyboard dictation), or
-over the shared App Group (`group.anomaly.hex.mobile`) in a warm session.
-Audio never leaves the iPhone, and Hex removes each capture's file after
+over the shared App Group in a warm session.
+Audio never leaves the iPhone, and Jex removes each capture's file after
 inference, cancellation, or failure.
 
-This README is the map. Each area's detail lives in `docs/`, and the doc for
-the area you touch is the spec for it.
+This README is the map. Signing details live in [`Signing/README.md`](Signing/README.md), optional
+neural LM notes live in [`NeuralLM/README.md`](NeuralLM/README.md), and each area's spec lives in
+`docs/`.
 
 ## Area docs
 
