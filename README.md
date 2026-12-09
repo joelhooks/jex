@@ -253,6 +253,18 @@ Google periodically updates the `en-840` dictionary pack inside newer Gboard And
 
 ---
 
+## Principles & agent skills
+
+If you're maintaining your own fork with an AI coding agent (or by hand), Jex ships its engineering principles and repeatable workflow skills in the repository:
+
+- **[`PRINCIPLES.md`](PRINCIPLES.md)** — The seven design and engineering principles governing Jex (local-first privacy, typing feel & cursor physics, literal protected fields, deterministic benchmarking, BYO weights & clean licensing, narrow upstream merge lane, and keeping personal signing secrets out of public repos).
+- **[`ios/AGENTS.md`](ios/AGENTS.md)** — Agent guide for the Jex iOS codebase, file map, invariants, and verification commands.
+- **[`skills/jex-fork-setup/SKILL.md`](skills/jex-fork-setup/SKILL.md)** — Forking Jex, configuring signing/bundle IDs/App Group (or no-App-Group mode), building, and installing on an iPhone.
+- **[`skills/jex-gboard-lm/SKILL.md`](skills/jex-gboard-lm/SKILL.md)** — Pulling a signed Gboard Android APK, verifying its signature and manifest checksums, converting `en-840` to `ios/NeuralLM/jex-lm.bin`, and A/B benchmarking it.
+- **[`skills/jex-upstream-sync/SKILL.md`](skills/jex-upstream-sync/SKILL.md)** — Monitoring `anomalyco/hex` (`dev`), triaging and merging upstream commits, resolving Jex conflict hotspots, and running the verification gate.
+
+---
+
 ## Documentation & upstream Hex
 
 - iOS architecture, keyboard behavior, dictation, build/test, and verification docs live in [`ios/README.md`](ios/README.md) and [`ios/docs/`](ios/docs/).
