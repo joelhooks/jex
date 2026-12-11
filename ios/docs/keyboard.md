@@ -1708,3 +1708,25 @@ archives static view snapshots rather than hosting live `CAMetalLayer`s.
 Meter polling stays alive through a temporary non-recording state of the
 same capture; it resumes app levels and keyboard snapshots when the recorder
 is ready again. Capture completion, interruption, and Stop end polling.
+
+## Bring your desktop vocabulary to Jex
+
+With Hex running on the desktop, run this from the repository root. Pick a new
+filename each time. The exporter creates an owner-only file and refuses to overwrite it.
+
+```sh
+hex vocabulary list --json | python3 ios/scripts/export-vocabulary.py ~/my-words.hexwords
+```
+
+Move the file privately with AirDrop or Files. Open it in Jex or use Settings ›
+Dictation › Custom vocabulary › Words file. Review the additions and clashes,
+choose Add, and turn on Custom vocabulary for dictation. The keyboard uses
+the saved terms for typing and swiping. The phone holds up to 100 terms.
+You can undo the import. Repeat to add new words. Removing a word on the
+desktop leaves your phone's copy alone.
+
+By default only spellings travel. Pass `--include-sounds-like` before the
+filename to include alternate spellings as dictation replacements. Review
+the Word replacements section carefully. A common word used as an alias can
+also occur in ordinary speech. Deselect that section to import just the terms.
+Keep these files out of Git. No transcript or typing journal is needed.
