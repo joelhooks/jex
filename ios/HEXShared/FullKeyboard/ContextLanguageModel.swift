@@ -34,8 +34,16 @@ nonisolated final class ContextLanguageModel: @unchecked Sendable {
     /// Ids never offered or scored as words.
     private let reserved: Set<Int>
 
+    /// The two recurrent vectors after the sentence start and all words in a cache
+    /// entry. Swift arrays copy on write, so a reader can resume even after eviction.
+    private struct LSTMState {
+        let h: [Float]
+        let c: [Float]
+    }
+
     private struct CacheEntry {
         let context: [String]
+        let state: LSTMState
         let logProbs: [Float]
         var topIDs: [Int32]?
     }
@@ -152,22 +160,29 @@ nonisolated final class ContextLanguageModel: @unchecked Sendable {
     /// Log-probabilities of every word after `context` (the sentence's words so far, oldest
     /// first; the sentence start is implied), cached for the last few contexts.
     func nextLogProbs(after context: [String]) -> [Float] {
-        let key = Array(context.suffix(Self.maxContext))
+        let key = Self.cacheKey(context)
         lock.lock()
         if let hit = cache.first(where: { $0.context == key }) {
             let logProbs = hit.logProbs
             lock.unlock()
             return logProbs
         }
+        // Reuse only a complete prefix of the current 16-word window. A shifted
+        // window normally needs a fresh sentence start, even if many words overlap.
+        var prefix: CacheEntry?
+        for entry in cache where entry.context.count > (prefix?.context.count ?? -1) {
+            if key.starts(with: entry.context) { prefix = entry }
+        }
         lock.unlock()
-        let logProbs = run(key)
+        let state = advance(key.dropFirst(prefix?.context.count ?? 0), from: prefix?.state)
+        let logProbs = output(state.h)
         lock.lock()
         if let existing = cache.firstIndex(where: { $0.context == key }) {
             let existingLogProbs = cache[existing].logProbs
             lock.unlock()
             return existingLogProbs
         }
-        cache.insert(CacheEntry(context: key, logProbs: logProbs, topIDs: nil), at: 0)
+        cache.insert(CacheEntry(context: key, state: state, logProbs: logProbs, topIDs: nil), at: 0)
         if cache.count > Self.cacheCapacity { cache.removeLast() }
         lock.unlock()
         return logProbs
@@ -177,7 +192,7 @@ nonisolated final class ContextLanguageModel: @unchecked Sendable {
     /// deterministic stable ties (smaller id wins), lazily computed and cached alongside
     /// the context's log-probabilities.
     private func nextTopIDs(after context: [String]) -> [Int32] {
-        let key = Array(context.suffix(Self.maxContext))
+        let key = Self.cacheKey(context)
         if let hit = lock.withLock({ cache.first { $0.context == key }?.topIDs }) {
             return hit
         }
@@ -195,13 +210,17 @@ nonisolated final class ContextLanguageModel: @unchecked Sendable {
     /// Test inspection: reports whether `context` is in the cache and whether its lazy top-IDs
     /// slice has been populated.
     func cachedState(for context: [String]) -> (hasLogProbs: Bool, hasTopIDs: Bool) {
-        let key = Array(context.suffix(Self.maxContext))
+        let key = Self.cacheKey(context)
         lock.lock()
         defer { lock.unlock() }
         guard let entry = cache.first(where: { $0.context == key }) else {
             return (false, false)
         }
         return (true, entry.topIDs != nil)
+    }
+
+    private static func cacheKey(_ context: [String]) -> [String] {
+        context.count <= maxContext ? context : Array(context.suffix(maxContext))
     }
 
     static let maxContext = 16
@@ -326,13 +345,15 @@ nonisolated final class ContextLanguageModel: @unchecked Sendable {
         return unk
     }
 
-    private func run(_ context: [String]) -> [Float] {
-        var h = [Float](repeating: 0, count: embed)
-        var c = [Float](repeating: 0, count: cell)
+    private func advance(_ suffix: ArraySlice<String>, from state: LSTMState?) -> LSTMState {
+        var h = state?.h ?? [Float](repeating: 0, count: embed)
+        var c = state?.c ?? [Float](repeating: 0, count: cell)
         var input = [Float](repeating: 0, count: 2 * embed)
         var g = [Float](repeating: 0, count: gates)
         var hidden = [Float](repeating: 0, count: cell)
-        for token in [bos] + context.map(id(of:)) where token != pad {
+        var tokens = suffix.map(id(of:))
+        if state == nil { tokens.insert(bos, at: 0) }
+        for token in tokens where token != pad {
             for k in 0..<embed {
                 input[k] = Float(base.load(fromByteOffset: embeddingAt + token * embed + k, as: Int8.self)) * embedScale
             }
@@ -350,6 +371,10 @@ nonisolated final class ContextLanguageModel: @unchecked Sendable {
             for k in 0..<cell { hidden[k] = o[k] * tc[k] }
             vDSP_mmul(projection, 1, hidden, 1, &h, 1, vDSP_Length(embed), 1, vDSP_Length(cell))
         }
+        return LSTMState(h: h, c: c)
+    }
+
+    private func output(_ h: [Float]) -> [Float] {
         // Output layer in blocks: int8 rows to floats, then one matrix product per block.
         var logits = [Float](repeating: 0, count: vocabularySize)
         let block = 1024
@@ -396,6 +421,10 @@ nonisolated final class ContextLanguageModel: @unchecked Sendable {
         return x.map { $0 / m }
     }
 
+    // Reused on every keystroke. Apostrophes inside contractions and at either
+    // edge of a token carry meaning for the model.
+    private static let outerPunctuation = CharacterSet.punctuationCharacters.subtracting(CharacterSet(charactersIn: "'’"))
+
     /// The words of the sentence `before` ends in, oldest first, without a word still being
     /// typed at its end (`dropsLast`): what follows the last . ! ? or new line, split on
     /// spaces, each word's outer punctuation removed (its apostrophes kept).
@@ -403,8 +432,8 @@ nonisolated final class ContextLanguageModel: @unchecked Sendable {
         var text = Substring(before)
         if let cut = text.lastIndex(where: { ".!?\n".contains($0) }) { text = text[text.index(after: cut)...] }
         var words = text.split(whereSeparator: { $0 == " " || $0 == "\t" }).map {
-            String($0).trimmingCharacters(in: CharacterSet.punctuationCharacters.subtracting(CharacterSet(charactersIn: "'’")))
-                .replacingOccurrences(of: "’", with: "'")
+            let word = $0.trimmingCharacters(in: outerPunctuation)
+            return word.unicodeScalars.contains("’") ? word.replacingOccurrences(of: "’", with: "'") : word
         }.filter { !$0.isEmpty }
         if dropsLast, !words.isEmpty, before.last.map({ $0 != " " }) ?? false { words.removeLast() }
         return words

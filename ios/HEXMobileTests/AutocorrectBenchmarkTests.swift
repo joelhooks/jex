@@ -91,6 +91,7 @@ final class AutocorrectBenchmarkTests: XCTestCase {
         var tapTotal = 0
         var retypeHits = 0
         var retypeTotal = 0
+        var checksum = KeyboardBenchmarkChecksum()
         var latenciesMs: [Double] = []
         latenciesMs.reserveCapacity(1_200)
 
@@ -165,6 +166,7 @@ final class AutocorrectBenchmarkTests: XCTestCase {
                     latenciesMs.append((CACurrentMediaTime() - t0) * 1_000)
                     let produced = Self.normalize(String(target.text.dropFirst(prefixLen)))
                     let expected = Self.normalize(word)
+                    checksum.record([produced] + stripCandidates)
                     tapTotal += 1
                     if produced == expected {
                         tapTop1 += 1
@@ -214,6 +216,7 @@ final class AutocorrectBenchmarkTests: XCTestCase {
                 latenciesMs.append((CACurrentMediaTime() - t0) * 1_000)
                 let produced = Self.normalize(String(target.text.dropFirst(prefixLen)))
                 let expected = Self.normalize(item.expected)
+                checksum.record([produced] + stripCandidates)
                 tapTotal += 1
                 if produced == expected {
                     tapTop1 += 1
@@ -249,6 +252,7 @@ final class AutocorrectBenchmarkTests: XCTestCase {
                 tapPoint(spaceCenter)
                 latenciesMs.append((CACurrentMediaTime() - t0) * 1_000)
                 let produced = Self.normalize(String(target.text.dropFirst(prefixLen)))
+                checksum.record([produced] + stripCandidates)
                 tapTotal += 1
                 if produced == item.expected {
                     tapTop1 += 1
@@ -277,6 +281,7 @@ final class AutocorrectBenchmarkTests: XCTestCase {
                 tapPoint(spaceCenter)
                 latenciesMs.append((CACurrentMediaTime() - t0) * 1_000)
                 let produced = Self.normalize(String(target.text.dropFirst(prefixLen)))
+                checksum.record([produced])
                 tapTotal += 1
                 if produced == item.expected {
                     tapTop1 += 1
@@ -321,6 +326,7 @@ final class AutocorrectBenchmarkTests: XCTestCase {
                 subRig.engine.touchBegan(id: 1, at: sc)
                 subRig.engine.touchEnded(id: 1, at: sc)
                 let finalWord = Self.normalize(String(subRig.target.text.dropFirst(baseLen)))
+                checksum.record([finalWord])
                 tapTotal += 1
                 retypeTotal += 1
                 if finalWord == word {
@@ -359,6 +365,7 @@ final class AutocorrectBenchmarkTests: XCTestCase {
                 deRig.engine.touchBegan(id: 1, at: deSpace)
                 deRig.engine.touchEnded(id: 1, at: deSpace)
                 let got = Self.normalize(String(deRig.target.text.dropFirst(baseLen)))
+                checksum.record([got])
                 tapTotal += 1
                 if got == word {
                     tapTop1 += 1
@@ -474,6 +481,7 @@ final class AutocorrectBenchmarkTests: XCTestCase {
             if urlRig.target.text != item + "  " { cleanFalsePositives += 1 }
         }
 
+        print("JEX-PERF autocorrect checksum=\(checksum.value)")
         latenciesMs.sort()
         let tapTop1Pct = Double(tapTop1) * 100.0 / Double(max(1, tapTotal))
         let tapTop3Pct = Double(tapTop3) * 100.0 / Double(max(1, tapTotal))

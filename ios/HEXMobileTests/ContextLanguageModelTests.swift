@@ -527,6 +527,23 @@ final class ContextLanguageModelTests: XCTestCase {
         XCTAssertEqual(model.cachedState(for: ctxE).hasTopIDs, false)
     }
 
+    func testIncrementalPredictionsMatchFreshInferenceBitForBit() throws {
+        let words = Self.makeSyntheticVocabulary(count: 128)
+        let model = try makeSyntheticModel(name: "prefix", words: words, embed: 16, cell: 24,
+                                           outputBias: Array(repeating: 0, count: words.count))
+        let url = tempDir.appendingPathComponent("prefix.bin")
+        let sentence = Array(words[40..<60])
+        var cases = (0...sentence.count).map { Array(sentence.prefix($0)) }
+        let branch = Array(sentence.prefix(12))
+        cases += [branch, branch + ["hello"], branch + ["today", "world"],
+                  branch + ["<PAD>"], branch + ["<PAD>", "unknown"], ["Hello", "world"]]
+        for context in cases {
+            let fresh = try XCTUnwrap(ContextLanguageModel(url: url))
+            XCTAssertEqual(model.nextLogProbs(after: context).map(\.bitPattern),
+                           fresh.nextLogProbs(after: context).map(\.bitPattern))
+        }
+    }
+
     func testConcurrentNextWordsAndCostThreadSafety() throws {
         let vocabCount = 1_500
         let words = Self.makeSyntheticVocabulary(count: vocabCount)
@@ -542,7 +559,7 @@ final class ContextLanguageModelTests: XCTestCase {
             seed: 0x4242_1337
         )
 
-        // 8 distinct contexts (> 4-entry cache capacity) to exercise hits, lazy upgrades, and evictions concurrently.
+        // Overlapping contexts (> 4-entry cache capacity) to exercise hits, lazy upgrades, and evictions concurrently.
         let contexts: [[String]] = [
             ["hello"],
             ["world"],
@@ -552,6 +569,7 @@ final class ContextLanguageModelTests: XCTestCase {
             ["would", "think"],
             ["could", "hello"],
             ["Apple", "world"],
+            ["hello", "world"],
         ]
 
         let expectedWords: [[String]] = contexts.map { ctx in
