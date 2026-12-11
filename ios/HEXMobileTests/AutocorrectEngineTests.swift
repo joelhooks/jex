@@ -234,6 +234,20 @@ final class AutocorrectEngineTests: XCTestCase {
         XCTAssertEqual(fix(engine, "github"), "GitHub")
     }
 
+    func testVocabularyReplacementInvalidatesPhraseAndPartnerSpellings() {
+        let engine = stubbed { _ in }
+        engine.setVocabulary(["North Wind", "WIND"])
+        engine.setPartner(.french, available: ["en_US", "fr_FR"], checker: StubChecker())
+        XCTAssertEqual(engine.partner?.vocabularyTerm(for: "wind"), "Wind")
+        XCTAssertTrue(engine.isVocabularySpelling("WIND"))
+        engine.setVocabulary(["South Star"])
+        XCTAssertFalse(engine.isVocabularySpelling("WIND"))
+        XCTAssertNil(engine.partner?.vocabularyTerm(for: "wind"))
+        XCTAssertEqual(engine.partner?.vocabularyTerm(for: "star"), "Star")
+        engine.setVocabulary([])
+        XCTAssertFalse(engine.isVocabularySpelling("Star"))
+    }
+
     func testAmbiguousContractionsSuggestWithoutAutoReplacing() {
         let slots = engine.autocorrect.suggestions(
             beforeInput: "well",

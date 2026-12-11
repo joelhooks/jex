@@ -52,6 +52,7 @@ final class AutocorrectEngine {
     private(set) var lexiconTerms: [String] = []
     private var systemLexiconTerms: [String] = []
     private(set) var vocabulary: [String] = []
+    private(set) var vocabularyIndex = VocabularyIndex([])
     private(set) var suppressedInSession: Set<String> = []
     /// Learn how I type: typos you fixed the same way twice, words you explicitly turned down, and
     /// single-word dictation fixes.
@@ -212,7 +213,7 @@ final class AutocorrectEngine {
         }
         lexiconShortcuts = shortcuts
         systemLexiconTerms = terms
-        lexiconTerms = terms + Self.vocabularyWords(vocabulary)
+        lexiconTerms = terms + vocabularyIndex.words
         userWordsRevision += 1
         partner?.loadLexiconEntries(entries)
     }
@@ -221,7 +222,8 @@ final class AutocorrectEngine {
     func setVocabulary(_ terms: [String]) {
         guard terms != vocabulary else { return }
         vocabulary = terms
-        lexiconTerms = systemLexiconTerms + Self.vocabularyWords(terms)
+        vocabularyIndex = VocabularyIndex(terms)
+        lexiconTerms = systemLexiconTerms + vocabularyIndex.words
         userWordsRevision += 1
         decoderCache = nil
         partner?.setVocabulary(terms)
@@ -404,6 +406,7 @@ final class AutocorrectEngine {
         engine.lexiconShortcuts = lexiconShortcuts
         engine.systemLexiconTerms = systemLexiconTerms
         engine.vocabulary = vocabulary
+        engine.vocabularyIndex = vocabularyIndex
         engine.lexiconTerms = lexiconTerms
         if !learnsPerLanguage { engine.learning = learning }
         engine.allowsSwearing = allowsSwearing
@@ -1273,16 +1276,15 @@ final class AutocorrectEngine {
             token: token, previous: previous,
             valid: known || preciseUnknownTwoLetter,
             needsPartnerDecision: workingPartner?.knowsAsTyped(token) == true,
-            vocabularySpellings: Set(Self.vocabularyWords(vocabulary) + learning.dictationWords.filter { mayOffer($0) }),
+            vocabularySpellings: vocabularyIndex.spellings.union(learning.dictationWords.lazy.filter { self.mayOffer($0) }),
             model: predictionModel?.language == language.rawValue ? predictionModel : nil,
             neural: neuralSnapshot(before: before, token: token),
             offensive: offensiveWords, swearing: allowsSwearing,
             ownTerms: lexiconTerms + Array(lexiconShortcuts.values)
         )
         // A ready upstream snapshot replaces, rather than stacks with, Jex’s tap LM.
-        let snapshot = neuralSnapshot(before: before, token: token)
-        search.decoder?.neural = snapshot
-        if snapshot == nil, let model = search.decoder?.model {
+        search.decoder?.neural = search.neural
+        if search.neural == nil, let model = search.decoder?.model {
             search.decoder?.jexNeural = neuralContext(before: before ?? "", previous: previous, model: model)
         }
         search.decoder?.recordsNeuralDiagnostic = recordsNeuralDiagnostic

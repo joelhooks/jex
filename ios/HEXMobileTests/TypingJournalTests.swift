@@ -42,6 +42,20 @@ final class TypingJournalPersistenceTests: XCTestCase {
         )
     }
 
+    func testAutomaticCorrectionsPreserveLearningUntilTheyEvictAUserFix() {
+        let journal = TypingJournal(directory: nil, settings: settings)
+        for _ in 0..<2 { journal.record(.retyped, typed: "wrod", final: "word") }
+        XCTAssertEqual(journal.typingLearning.typos["wrod"], "word")
+        let revision = journal.revision
+        for _ in 2..<TypingJournalSnapshot.correctionLimit {
+            journal.record(.autocorrected, typed: "teh", final: "the")
+        }
+        XCTAssertEqual(journal.revision, revision)
+        XCTAssertEqual(journal.current.corrections.count, TypingJournalSnapshot.correctionLimit)
+        journal.record(.autocorrected, typed: "teh", final: "the")
+        XCTAssertNil(journal.typingLearning.typos["wrod"])
+    }
+
     func testRapidCorrectionsAndTapBatchesCoalesceIntoOneBackgroundWrite() {
         let url = directory.appendingPathComponent(TypingJournal.fileName)
         let journal = TypingJournal(directory: directory, settings: settings, saveInterval: 0.15)
