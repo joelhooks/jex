@@ -25,11 +25,11 @@ nonisolated enum RetiredLabs {
         GreeklishSettings.enabledKey,
         TwoLanguageDictationSettings.enabledKey,
         "experiments.learnPerLanguage",            // TypingJournalSettings.learnsPerLanguage
+        "experiments.emojiLettersUnderEmojiKey",   // ABC under the emoji key: off since Dec 9, the bar's spacing
     ]
 
     /// Promoted: on for everyone, with no switch. Each one's default is already on.
     static let promoted: [String] = [
-        "experiments.emojiLettersUnderEmojiKey",   // ABC sits where the emoji key was
         "experiments.spatialAutocorrect",          // Settings › Keyboard's "Spatial autocorrect"
         "settings.keyboardAnimateSuggestions",     // Reduce Motion still fades them
     ]

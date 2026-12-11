@@ -336,12 +336,14 @@ struct FullKeyboardSettings {
     }
 
     /// ABC under the emoji key: the emoji panel's ABC sits where the emoji key that opened it
-    /// was, so switching back to the letters needs no thumb move. On, with no switch since Jex
-    /// promoted it out of Labs (`RetiredLabs`); a panel with no emoji key behind it (the dictation bar's, a standalone
-    /// panel) keeps ABC at the bar's leading end. Stored as
+    /// was, so switching back to the letters needs no thumb move. Off, with no switch: on Jex's
+    /// bottom row the emoji key is the second key, so ABC stood one key in from the edge, with
+    /// nothing under 123 and the categories squeezed off-centre.
+    /// ABC stays at the bar's leading end, as on a panel with no emoji key
+    /// behind it (the dictation bar's, a standalone panel). Stored as
     /// `experiments.emojiLettersUnderEmojiKey`.
     var emojiLettersUnderEmojiKey: Bool {
-        get { defaults?.object(forKey: Key.emojiLettersUnderEmojiKey) as? Bool ?? true }
+        get { defaults?.object(forKey: Key.emojiLettersUnderEmojiKey) as? Bool ?? false }
         nonmutating set { defaults?.set(newValue, forKey: Key.emojiLettersUnderEmojiKey) }
     }
 

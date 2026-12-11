@@ -225,3 +225,12 @@ stay as `prompt.split()`, including their punctuation.
 - TSI's `--prompt phrase` is the useful default; random prompts are not words.
 - Output can be large. The tests report per-source accuracy, and `HEX_REPLAY_LIMIT`
   caps sentences inside the test as well.
+
+## English suggestion strip
+
+The English typing gate writes top-three hit rates after one, two and three
+letters and for the next word after Space. See `suggestions-en.json` for counts
+and fingerprints and `typing-quality.json` for percentages. Each probe starts
+from the clean reference context and taps key centers. The test deduplicates
+reference sentences, so changing only the touch noise leaves these probes
+unchanged. Compare using the same references, model configuration and simulator.

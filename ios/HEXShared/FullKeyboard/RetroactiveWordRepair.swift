@@ -137,8 +137,7 @@ enum RetroactiveWordRepair {
               !litCodes.contains(where: { $0 == model.apostropheCode }) else { return [] }
 
         guard let costs = TypingDecoder.tapCostMatrix(
-            taps: taps, model: model, keys: keys, parameters: parameters,
-            gaussians: nil // Jex: the decoder's tap costs, as TypingDecoder reads them
+            taps: taps, model: model, keys: keys, parameters: parameters
         ) else { return [] }
 
         var litSpatial = 0.0
