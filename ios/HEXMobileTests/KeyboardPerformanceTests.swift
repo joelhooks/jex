@@ -2,8 +2,22 @@ import QuartzCore
 import XCTest
 @testable import HEX
 
+/// Stable FNV-1a digest for synthetic benchmark outputs. 0xff and 0xfe cannot
+/// occur in UTF-8, so both item and result boundaries affect the digest.
+struct KeyboardBenchmarkChecksum {
+    private(set) var value: UInt64 = 14695981039346656037
+
+    mutating func record(_ words: [String]) {
+        for word in words {
+            for b in word.utf8 { value = (value ^ UInt64(b)) &* 1099511628211 }
+            value = (value ^ 255) &* 1099511628211
+        }
+        value = (value ^ 254) &* 1099511628211
+    }
+}
+
 /// Run with TEST_RUNNER_JEX_PERFORMANCE=1 and SWIFT_OPTIMIZATION_LEVEL=-O.
-/// Compare identical builds on the same destination. The checksum covers the output
+/// Compare builds with identical settings on the same destination. The checksum covers the output
 /// in order, outside the timed region. No real typing or model data is logged.
 @MainActor
 final class KeyboardPerformanceTests: XCTestCase {
@@ -13,21 +27,17 @@ final class KeyboardPerformanceTests: XCTestCase {
     private func benchmark(_ name: String, samples: Int, _ body: (Int) -> [String]) throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["JEX_PERFORMANCE"] == "1")
         var times = [Double]()
-        var checksum: UInt64 = 14695981039346656037
+        var checksum = KeyboardBenchmarkChecksum()
         for i in -1..<samples {
             let start = CACurrentMediaTime()
             let words = body(max(i, 0))
             let elapsed = (CACurrentMediaTime() - start) * 1_000
             if i < 0 { continue }
             times.append(elapsed)
-            for word in words {
-                for b in word.utf8 { checksum = (checksum ^ UInt64(b)) &* 1099511628211 }
-                checksum = (checksum ^ 255) &* 1099511628211
-            }
-            checksum &+= 1
+            checksum.record(words)
         }
         times.sort()
-        print("JEX-PERF \(name) n=\(samples) p50_ms=\(times[samples / 2]) p95_ms=\(times[samples * 95 / 100]) checksum=\(checksum)")
+        print("JEX-PERF \(name) n=\(samples) p50_ms=\(times[samples / 2]) p95_ms=\(times[samples * 95 / 100]) checksum=\(checksum.value)")
     }
 
     func testSingleWordAndMultiwordFilteringAgree() {

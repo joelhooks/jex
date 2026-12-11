@@ -122,11 +122,13 @@ final class SwipeBenchmarkTests: XCTestCase {
         var doubleTop1 = 0
         var returnTotal = 0
         var returnTop1 = 0
+        var checksum = KeyboardBenchmarkChecksum()
         var latenciesMs: [Double] = []
         latenciesMs.reserveCapacity(600)
         var misses: [String] = []
 
         func record(_ candidates: [String], expected: String, category: String? = nil) {
+            checksum.record(candidates)
             let exp = expected.lowercased()
             let lower = candidates.map { $0.lowercased() }
             total += 1
@@ -304,6 +306,7 @@ final class SwipeBenchmarkTests: XCTestCase {
             record([got == "This is a" ? "a" : got], expected: "a", category: "return")
         }
 
+        print("JEX-PERF swipe checksum=\(checksum.value)")
         latenciesMs.sort()
         let top1Pct = Double(top1) * 100.0 / Double(max(1, total))
         let top3Pct = Double(top3) * 100.0 / Double(max(1, total))
