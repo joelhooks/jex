@@ -34,8 +34,19 @@ nonisolated final class ContextLanguageModel: @unchecked Sendable {
     /// Ids never offered or scored as words.
     private let reserved: Set<Int>
 
+    private struct CacheEntry {
+        let context: [String]
+        let logProbs: [Float]
+        var topIDs: [Int32]?
+    }
+
+    private struct RankedID {
+        var score: Float
+        var id: Int32
+    }
+
     private let lock = NSLock()
-    private var cache: [(context: [String], logProbs: [Float])] = []
+    private var cache: [CacheEntry] = []
 
     /// The bundle's `jex-lm.bin`, loaded once; nil when the build has none, or when the
     /// environment's JEX_NEURAL_LM is 0 (the typing gate's comparison run).
@@ -121,12 +132,14 @@ nonisolated final class ContextLanguageModel: @unchecked Sendable {
 
     /// The likeliest next words after `context`, best first, that `allowing` accepts.
     func nextWords(after context: [String], count: Int, allowing: (String) -> Bool) -> [String] {
-        let logProbs = nextLogProbs(after: context)
-        var order = Array(0..<vocabularySize)
-        order.sort { logProbs[$0] > logProbs[$1] }
+        guard count > 0 else { return [] }
+        let topIDs = nextTopIDs(after: context)
         var out: [String] = []
+        out.reserveCapacity(min(count, topIDs.count))
         var seen = Set<String>()
-        for id in order.prefix(400) where !reserved.contains(id) {
+        for rawID in topIDs {
+            let id = Int(rawID)
+            guard !reserved.contains(id) else { continue }
             let word = words[id]
             guard word.count > 1 || word == "I" || word == "a",
                   seen.insert(word.lowercased()).inserted, allowing(word) else { continue }
@@ -139,19 +152,161 @@ nonisolated final class ContextLanguageModel: @unchecked Sendable {
     /// Log-probabilities of every word after `context` (the sentence's words so far, oldest
     /// first; the sentence start is implied), cached for the last few contexts.
     func nextLogProbs(after context: [String]) -> [Float] {
-        let context = Array(context.suffix(Self.maxContext))
+        let key = Array(context.suffix(Self.maxContext))
         lock.lock()
-        if let hit = cache.first(where: { $0.context == context }) { lock.unlock(); return hit.logProbs }
+        if let hit = cache.first(where: { $0.context == key }) {
+            let logProbs = hit.logProbs
+            lock.unlock()
+            return logProbs
+        }
         lock.unlock()
-        let logProbs = run(context)
+        let logProbs = run(key)
         lock.lock()
-        cache.insert((context, logProbs), at: 0)
-        if cache.count > 4 { cache.removeLast() }
+        if let existing = cache.firstIndex(where: { $0.context == key }) {
+            let existingLogProbs = cache[existing].logProbs
+            lock.unlock()
+            return existingLogProbs
+        }
+        cache.insert(CacheEntry(context: key, logProbs: logProbs, topIDs: nil), at: 0)
+        if cache.count > Self.cacheCapacity { cache.removeLast() }
         lock.unlock()
         return logProbs
     }
 
+    /// Exact top `nextWordCandidateLimit` vocabulary ids for `context`, best first with
+    /// deterministic stable ties (smaller id wins), lazily computed and cached alongside
+    /// the context's log-probabilities.
+    private func nextTopIDs(after context: [String]) -> [Int32] {
+        let key = Array(context.suffix(Self.maxContext))
+        if let hit = lock.withLock({ cache.first { $0.context == key }?.topIDs }) {
+            return hit
+        }
+        // The scoring cache owns insertion and eviction. Ranking and dynamic
+        // filtering run outside the lock, even on concurrent misses.
+        let topIDs = Self.selectTopIDs(from: nextLogProbs(after: key))
+        lock.withLock {
+            if let i = cache.firstIndex(where: { $0.context == key }), cache[i].topIDs == nil {
+                cache[i].topIDs = topIDs
+            }
+        }
+        return topIDs
+    }
+
+    /// Test inspection: reports whether `context` is in the cache and whether its lazy top-IDs
+    /// slice has been populated.
+    func cachedState(for context: [String]) -> (hasLogProbs: Bool, hasTopIDs: Bool) {
+        let key = Array(context.suffix(Self.maxContext))
+        lock.lock()
+        defer { lock.unlock() }
+        guard let entry = cache.first(where: { $0.context == key }) else {
+            return (false, false)
+        }
+        return (true, entry.topIDs != nil)
+    }
+
     static let maxContext = 16
+    static let nextWordCandidateLimit = 400
+    private static let cacheCapacity = 4
+
+    /// True when `lhs` ranks behind `rhs` (smaller score, or equal score with larger id;
+    /// non-NaN always ranks ahead of NaN, and two NaNs tie by smaller id).
+    @inline(__always)
+    private static func isWorse(_ lhs: RankedID, than rhs: RankedID) -> Bool {
+        if lhs.score < rhs.score { return true }
+        if lhs.score > rhs.score { return false }
+        if lhs.score == rhs.score { return lhs.id > rhs.id }
+        if lhs.score.isNaN != rhs.score.isNaN { return lhs.score.isNaN }
+        return lhs.id > rhs.id
+    }
+
+    @inline(__always)
+    private static func siftDown(
+        _ heap: UnsafeMutableBufferPointer<RankedID>,
+        from start: Int,
+        count: Int
+    ) {
+        var parent = start
+        let item = heap[parent]
+        while true {
+            let left = (parent << 1) + 1
+            if left >= count { break }
+            var worst = left
+            let right = left + 1
+            if right < count, isWorse(heap[right], than: heap[left]) {
+                worst = right
+            }
+            if !isWorse(heap[worst], than: item) { break }
+            heap[parent] = heap[worst]
+            parent = worst
+        }
+        heap[parent] = item
+    }
+
+    /// Selects the exact top `min(limit, logProbs.count)` indices from `logProbs` in descending
+    /// score order with deterministic stable ties (smaller index wins on equal scores).
+    static func selectTopIDs(from logProbs: [Float], limit: Int = nextWordCandidateLimit) -> [Int32] {
+        let count = logProbs.count
+        let k = min(limit, count)
+        guard k > 0 else { return [] }
+        precondition(count <= Int(Int32.max))
+
+        return logProbs.withUnsafeBufferPointer { scores in
+            withUnsafeTemporaryAllocation(of: RankedID.self, capacity: k) { heap in
+                for i in 0..<k {
+                    heap.initializeElement(at: i, to: RankedID(score: scores[i], id: Int32(i)))
+                }
+                defer { _ = heap.deinitialize() }
+
+                // Floyd's linear-time min-heap build: heap[0] is the worst of the current top k.
+                if k > 1 {
+                    var parent = (k >> 1) - 1
+                    while parent >= 0 {
+                        siftDown(heap, from: parent, count: k)
+                        parent -= 1
+                    }
+                }
+
+                // Stream the rest of the vocabulary through the bounded min-heap.
+                // Because index > heap[0].id for every remaining element, an equal score can
+                // never beat the root under stable (smaller-id-first) tie breaking.
+                var threshold = heap[0].score
+                var index = k
+                while index < count {
+                    let score = scores[index]
+                    if score <= threshold {
+                        index += 1
+                        continue
+                    }
+                    if score.isNaN {
+                        index += 1
+                        continue
+                    }
+                    heap[0] = RankedID(score: score, id: Int32(index))
+                    siftDown(heap, from: 0, count: k)
+                    threshold = heap[0].score
+                    index += 1
+                }
+
+                // In-place heap-sort: move the worst remaining element to the end each step,
+                // leaving heap[0..<k] ordered best-first with exact stable ties.
+                var end = k - 1
+                while end > 0 {
+                    let worst = heap[0]
+                    heap[0] = heap[end]
+                    heap[end] = worst
+                    siftDown(heap, from: 0, count: end)
+                    end -= 1
+                }
+
+                return [Int32](unsafeUninitializedCapacity: k) { out, initializedCount in
+                    for i in 0..<k {
+                        out.initializeElement(at: i, to: heap[i].id)
+                    }
+                    initializedCount = k
+                }
+            }
+        }
+    }
 
     /// How much of a word's probability spatial autocorrect takes from this model, the rest
     /// from the typing model's word pairs (`TypingDecoder.NeuralContext`). JEX_NEURAL_WEIGHT
