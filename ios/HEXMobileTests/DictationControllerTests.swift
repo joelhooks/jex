@@ -1559,6 +1559,56 @@ final class DictationControllerTests: XCTestCase {
         XCTAssertEqual(languages.effectiveDictationLanguage, "es-MX")
     }
 
+    /// Automatic made German speech come out as German-looking gibberish until the language
+    /// was switched to English and back in Settings (https://x.com/hybridherbst/status/2130957110624067842):
+    /// Hex picks its engine once, and an App Group change it didn't hear about (the keyboard's
+    /// language switch outside a warm session; a launch before the first unlock, which reads
+    /// Multilingual as off) kept the engine picked before. Back in front, Hex picks again.
+    func testComingToTheFrontPicksTheEngineTheAppGroupNowAsksFor() async throws {
+        let transcriber = ControlledTranscriber()
+        let languages = LanguageSettings(defaults: defaults)
+        languages.supportedDictationLanguages = ["en-US", "de-DE"]
+        var switches = EngineSettings(multilingual: false, cohereNano: false)
+        var preparations = 0
+        let controller = DictationController(
+            audio: FakeAudioManager(),
+            keyboardBridge: KeyboardBridge(defaults: defaults),
+            transcriber: transcriber,
+            transcriberFactory: {
+                preparations += 1
+                return transcriber
+            },
+            autoPrepareOnInit: false,
+            languageSettings: languages,
+            engineSettings: { switches }
+        )
+        controller.prepareModel()
+        try await settle()
+        XCTAssertEqual(preparations, 1)
+        controller.appMovedToBackground()
+        controller.appBecameActive()
+        try await settle()
+        XCTAssertEqual(preparations, 1, "nothing changed, nothing prepared")
+
+        // Multilingual reads on once the App Group can be read.
+        switches.multilingual = true
+        controller.appMovedToBackground()
+        controller.appBecameActive()
+        try await settle()
+        XCTAssertEqual(preparations, 2, "the engine Multilingual picks")
+        controller.appBecameActive()
+        try await settle()
+        XCTAssertEqual(preparations, 2, "once")
+
+        // The keyboard's language switch wrote German while Hex wasn't warm.
+        languages.dictationLanguage = "de-DE"
+        controller.appMovedToBackground()
+        controller.appBecameActive()
+        try await settle()
+        XCTAssertEqual(controller.dictationLanguage, "de-DE")
+        XCTAssertEqual(preparations, 3, "German's model")
+    }
+
     /// Parakeet V2 knows only English: Spanish goes to Apple Speech whatever happens, even when
     /// Apple Speech doesn't answer, rather than Parakeet hearing it as English words.
     func testSpanishNeverGoesToEnglishOnlyParakeet() throws {
@@ -1944,6 +1994,38 @@ final class DictationControllerTests: XCTestCase {
         XCTAssertNil(defaults.object(forKey: "parakeet.loadInterrupted"))
     }
 
+    /// #2574: one interrupted Ultra load before an update and one after it set the downloaded
+    /// model aside, until the experiment was turned off and on (a 632 MB download again).
+    func testAnUpdateStartsTheInterruptedLoadCountAgain() {
+        func guardOn(_ build: String) -> ParakeetLoadGuard {
+            ParakeetLoadGuard(model: ParakeetUltraTranscriber.loadGuardModel, defaults: defaults, build: build)
+        }
+        let before = guardOn("148")
+        before.noteLaunch()
+        before.begin()
+        // The update ends build 148 mid-load; build 149 launches.
+        let after = guardOn("149")
+        after.noteLaunch()
+        XCTAssertFalse(after.lastLoadWasInterrupted, "a load the update ended is no strike")
+        after.begin()
+        after.noteLaunch()
+        XCTAssertFalse(after.lastLoadWasInterrupted, "one strike on this build tries again")
+        after.begin()
+        after.noteLaunch()
+        XCTAssertTrue(after.lastLoadWasInterrupted, "two in a row on one build still set it aside")
+
+        // Strikes counted before an update never carry over, even from a build that kept no record.
+        let legacy = guardOn("150")
+        defaults.removeObject(forKey: "\(ParakeetUltraTranscriber.loadGuardModel).loadCountBuild")
+        defaults.set(1, forKey: "\(ParakeetUltraTranscriber.loadGuardModel).loadInterruptions")
+        defaults.set(Date().timeIntervalSince1970, forKey: "\(ParakeetUltraTranscriber.loadGuardModel).loadStartedAt")
+        legacy.noteLaunch()
+        XCTAssertFalse(legacy.lastLoadWasInterrupted)
+        legacy.begin()
+        legacy.noteLaunch()
+        XCTAssertFalse(legacy.lastLoadWasInterrupted, "the old build's strike was forgotten")
+    }
+
     // MARK: - Settings › Dictation › Model: Multilingual
 
     /// 6 GB and 4 GB iPhones report about this much.
@@ -2089,7 +2171,11 @@ final class DictationControllerTests: XCTestCase {
 
     func testALongDictationGoesToApplesEngineWhichStreamsIt() {
         let mb = KeyboardParakeetBudget.megabyte
-        XCTAssertEqual(KeyboardParakeetBudget.transcribeHeadroom(audioSeconds: 60), 54 * mb, "24 MB and 0.5 MB a second")
+        XCTAssertEqual(
+            KeyboardParakeetBudget.transcribeHeadroom(audioSeconds: 60),
+            31 * mb + mb / 2,
+            "24 MB and 0.125 MB a second once capture downsamples to 16 kHz"
+        )
         // The iPhone 17 Pro's keyboard after many dictations: 91 MB of its 177 MB.
         XCTAssertTrue(KeyboardParakeetBudget.allowsTranscription(footprint: 91 * mb, available: 86 * mb, audioSeconds: 60))
         XCTAssertTrue(KeyboardParakeetBudget.allowsTranscription(footprint: 91 * mb, available: 86 * mb, audioSeconds: 90))
@@ -2097,11 +2183,14 @@ final class DictationControllerTests: XCTestCase {
             KeyboardParakeetBudget.allowsTranscription(footprint: 91 * mb, available: 86 * mb, audioSeconds: 91),
             "longer than 90 s goes to Apple's engine, whatever the room"
         )
+        // Streaming 16 kHz capture frees ~35-40 MB of post-stop resample buffers, so 50 MB free now fits 60-90 s.
+        XCTAssertTrue(KeyboardParakeetBudget.allowsTranscription(footprint: 91 * mb, available: 50 * mb, audioSeconds: 60))
+        XCTAssertTrue(KeyboardParakeetBudget.allowsTranscription(footprint: 91 * mb, available: 50 * mb, audioSeconds: 90))
         XCTAssertFalse(
-            KeyboardParakeetBudget.allowsTranscription(footprint: 91 * mb, available: 50 * mb, audioSeconds: 60),
-            "a keyboard with less room: 60 s needs 54 MB"
+            KeyboardParakeetBudget.allowsTranscription(footprint: 101 * mb, available: 30 * mb, audioSeconds: 60),
+            "a keyboard at the 131 MB floor with 30 MB free: 60 s needs 31.5 MB"
         )
-        XCTAssertTrue(KeyboardParakeetBudget.allowsTranscription(footprint: 91 * mb, available: 50 * mb, audioSeconds: 40))
+        XCTAssertTrue(KeyboardParakeetBudget.allowsTranscription(footprint: 101 * mb, available: 30 * mb, audioSeconds: 40))
         XCTAssertFalse(
             KeyboardParakeetBudget.allowsTranscription(footprint: 20 * mb, available: 0, audioSeconds: 120),
             "the cap holds where iOS sets no limit (the simulator)"

@@ -60,7 +60,8 @@ final class KeyboardStripView: UIView {
         }
     }
     var onSelectSuggestion: ((KeyboardSuggestion) -> Void)?
-    /// A slot was held (half a second): the word you typed offers Add to vocabulary.
+    /// A slot was held (half a second): the word you typed offers Add to vocabulary, and with
+    /// Labs › Don't suggest words on, a suggested word offers Don't suggest.
     var onHoldSuggestion: ((KeyboardSuggestion) -> Void)?
     var onUndoDictation: (() -> Void)?
     var onPaste: (() -> Void)?
@@ -77,6 +78,10 @@ final class KeyboardStripView: UIView {
     var onOpenNotice: (() -> Void)?
     /// The notice's ✕ was tapped (a `dismissible` notice).
     var onDismissNotice: (() -> Void)?
+    /// The strip was pulled down. The engine verifies the correction at release.
+    var onPullUndo: (() -> Void)?
+    /// Whether that Lab is on. Off, the pull recognizer never begins.
+    var pullUndoEnabled = false { didSet { pullUndoGesture.isEnabled = pullUndoEnabled } }
 
     private let statusLabel = UILabel()
     private let undoChip = UIButton(type: .custom)
@@ -123,6 +128,14 @@ final class KeyboardStripView: UIView {
         let recognizer = UILongPressGestureRecognizer(target: self, action: #selector(handlePasteHold(_:)))
         recognizer.minimumPressDuration = 0.35
         recognizer.cancelsTouchesInView = true
+        recognizer.isEnabled = false
+        return recognizer
+    }()
+    /// Begins only for a steep downward pan on the strip, so taps and holds on the
+    /// words, and every other chip, keep their own touches (`gestureRecognizerShouldBegin`).
+    private lazy var pullUndoGesture: UIPanGestureRecognizer = {
+        let recognizer = UIPanGestureRecognizer(target: self, action: #selector(handlePullUndo(_:)))
+        recognizer.maximumNumberOfTouches = 1
         recognizer.isEnabled = false
         return recognizer
     }()
@@ -217,6 +230,7 @@ final class KeyboardStripView: UIView {
             button.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(handleSlotHold(_:))))
             addSubview(button)
         }
+        addGestureRecognizer(pullUndoGesture)
         applyPalette()
     }
 
@@ -636,6 +650,22 @@ final class KeyboardStripView: UIView {
     @objc private func handleSlotTap(_ sender: SlotButton) {
         guard let item = Self.slots(for: currentSuggestions).firstIndex(of: sender.tag) else { return }
         onSelectSuggestion?(currentSuggestions[item])
+    }
+
+    private var canPullUndo: Bool {
+        pullUndoEnabled && !showsUndo && !showsClipboard && !showsClipboardHistoryChip
+            && !showsFullAccessHint && notice == nil && statusText == nil
+    }
+
+    override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+        guard recognizer === pullUndoGesture else { return super.gestureRecognizerShouldBegin(recognizer) }
+        return canPullUndo && StripPullUndo.mayBegin(translation: pullUndoGesture.translation(in: self))
+    }
+
+    @objc private func handlePullUndo(_ recognizer: UIPanGestureRecognizer) {
+        guard recognizer.state == .ended, canPullUndo,
+              StripPullUndo.isPull(translation: recognizer.translation(in: self)) else { return }
+        onPullUndo?()
     }
 
     @objc private func handleSlotHold(_ recognizer: UILongPressGestureRecognizer) {

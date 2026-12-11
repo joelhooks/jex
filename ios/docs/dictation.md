@@ -465,10 +465,11 @@ else Core ML's compute plan before iOS 27), another transcription runs, the keyb
 memory limit (footprint plus `os_proc_available_memory`) is under 131 MB (V2 and Ultra
 alike: with the model loaded the keyboard records at up to 91 MB, and Ultra's
 transcription rose 9 MB in Hex's keyboard, V2's 16 MB), too little is
-left, the recording is longer than 90 s or there isn't room for it (FluidAudio holds the
-whole recording in memory, about 0.42 MB a second measured, counted at 0.5 MB on top of
-the 24 MB transcription headroom; Apple's speech recognition streams the file, so a long
-dictation goes there and arrives a little later), it hears nothing, or it fails
+left, the recording is longer than 90 s or there isn't room for it (`KeyboardPCMFile`
+downsamples capture chunks incrementally to a 16 kHz mono PCM16 WAV so transcription avoids
+48 kHz resample spikes and maps clips over 15 s in place, counted at 0.125 MB a second on
+top of the 24 MB transcription headroom; Apple's speech recognition streams longer files),
+it hears nothing, or it fails
 (`KeyboardParakeetBudget` has the measured numbers). Core ML keys what it compiled to the files themselves: a model downloaded
 again, or moved, compiles again, so the log calls a load "cold" by its time (5 s or
 more), and moving a legacy folder forgets the app's compile record for it
@@ -479,7 +480,12 @@ downloaded, getting ready in the keyboard, ready, or why the keyboard couldn't u
 too little memory left when it last opened ("It tries again the next time it opens"), no
 Neural Engine, or a load that failed or didn't land on the Neural Engine (with **Try again**,
 which has the keyboard drop its compiled copies and load it again at its next open, even in
-the process that set it aside, via `purgesCompiled`). A keyboard limit under 131 MB says this
+the process that set it aside, via `purgesCompiled`). A load or transcription iOS ended the
+keyboard during (past its memory limit, so the system keyboard showed) is noted in the App
+Group (`KeyboardParakeetKillGuard`, a `ParakeetLoadGuard` per model): after two in a row the
+keyboard keeps that model out for a day on this build and says the load failed, so the next
+keyboard doesn't load it again and end the same way each time it opens; Try again forgets
+them. A keyboard limit under 131 MB says this
 iPhone's keyboard doesn't have the memory for it. Until 2026-11-25 all of these read "The
 keyboard can't use it right now", which stayed up after the cause had passed: only the
 keyboard's next load, the switch or removing the model clears what it said, and unlike

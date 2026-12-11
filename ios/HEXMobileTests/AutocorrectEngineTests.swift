@@ -234,6 +234,20 @@ final class AutocorrectEngineTests: XCTestCase {
         XCTAssertEqual(fix(engine, "github"), "GitHub")
     }
 
+    func testVocabularyReplacementInvalidatesPhraseAndPartnerSpellings() {
+        let engine = stubbed { _ in }
+        engine.setVocabulary(["North Wind", "WIND"])
+        engine.setPartner(.french, available: ["en_US", "fr_FR"], checker: StubChecker())
+        XCTAssertEqual(engine.partner?.vocabularyTerm(for: "wind"), "Wind")
+        XCTAssertTrue(engine.isVocabularySpelling("WIND"))
+        engine.setVocabulary(["South Star"])
+        XCTAssertFalse(engine.isVocabularySpelling("WIND"))
+        XCTAssertNil(engine.partner?.vocabularyTerm(for: "wind"))
+        XCTAssertEqual(engine.partner?.vocabularyTerm(for: "star"), "Star")
+        engine.setVocabulary([])
+        XCTAssertFalse(engine.isVocabularySpelling("Star"))
+    }
+
     func testAmbiguousContractionsSuggestWithoutAutoReplacing() {
         let slots = engine.autocorrect.suggestions(
             beforeInput: "well",
@@ -247,7 +261,9 @@ final class AutocorrectEngineTests: XCTestCase {
 
     /// Types `text` at the keys' centres into a new field, with the typing model's word pairs,
     /// and returns the field's text.
-    private func typedWithContext(_ text: String, then: ((FullKeyboardEngine) -> Void)? = nil) throws -> String {
+    private func typedWithContext(
+        _ text: String, history: [TypingJournalCorrection] = [], then: ((FullKeyboardEngine) -> Void)? = nil
+    ) throws -> String {
         let field = FixtureTextTarget()
         field.autocapitalizationType = UITextAutocapitalizationType.none
         let keys = FullKeyboardEngine(
@@ -259,6 +275,16 @@ final class AutocorrectEngineTests: XCTestCase {
         keys.clock = { [unowned self] in self.now }
         keys.letterOdds = try XCTUnwrap(TypingDecoderModel.bundled("en"))
         keys.configureForField()
+        // Every key refreshes learning from the journal. A one-time applyLearning
+        // would be reset before the first space, making both cases history-free.
+        if !history.isEmpty {
+            let journal = TypingJournal(directory: nil, settings: TypingJournalSettings(defaults: defaults))
+            for fix in history {
+                journal.record(fix.kind, typed: fix.typed, final: fix.final, language: fix.language)
+            }
+            keys.journal = journal
+            XCTAssertEqual(keys.autocorrect.learning, TypingLearning.derive(from: history))
+        }
         let saved = engine
         engine = keys
         defer { engine = saved }
@@ -327,6 +353,35 @@ final class AutocorrectEngineTests: XCTestCase {
             self.typeWord("re mother ")
         }
         XCTAssertEqual(own, "you're mother ", "an apostrophe you typed yourself stays")
+    }
+
+    /// Dax: Typing insights listed "its → it's 20×", yet "its" never became "it's": a learned
+    /// fix waited for a word iOS doesn't know, and the words around "its" decided alone. Your
+    /// own fixes now lean the choice; a clear possessive still stays.
+    func testYourOwnApostropheFixesLeanItsTowardIts() throws {
+        let fixes = (0..<20).map { TypingJournalCorrection(kind: .retyped, typed: "its", final: "it's", at: Double($0)) }
+        let learned = TypingLearning.derive(from: fixes)
+        XCTAssertEqual(learned.apostropheLeans["its"] ?? 0, log(21), accuracy: 0.001)
+        let cases: [(String, String)] = [
+            ("its fine ", "it's fine "),
+            ("what its learned ", "what it's learned "),
+            ("for its when ", "for it's when "),
+            ("the dog wagged its tail ", "the dog wagged its tail "),
+            ("winter is on its way ", "winter is on its way "),
+        ]
+        for (typed, expected) in cases {
+            XCTAssertEqual(try typedWithContext(typed, history: fixes), expected, typed)
+        }
+        XCTAssertEqual(try typedWithContext("for its when "), "for its when ", "without your history the words around it decide alone")
+
+        // An undo leans back without blocking "its" for good.
+        let withUndo = fixes + [TypingJournalCorrection(kind: .undone, typed: "it's", final: "its", at: 30)]
+        let undone = TypingLearning.derive(from: withUndo)
+        XCTAssertFalse(undone.rejected.contains("its"))
+        XCTAssertEqual(undone.apostropheLeans["its"] ?? 0, log(21.0 / 2), accuracy: 0.001)
+        XCTAssertEqual(try typedWithContext("its fine ", history: withUndo), "it's fine ")
+        XCTAssertEqual(learned.apostropheLean(from: "it's", to: "its"), 0, "an it's autocorrect made isn't leaned twice")
+        XCTAssertEqual(learned.apostropheLean(from: "its", to: "it's"), log(21), accuracy: 0.001)
     }
 
     /// The next word's space revised the word before. As on Apple's keyboard (black box, iOS

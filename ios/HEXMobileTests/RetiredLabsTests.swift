@@ -28,7 +28,7 @@ final class RetiredLabsTests: XCTestCase {
         keyboard.koreanKeyboard = true
         keyboard.quickAccents = true
         keyboard.dvorakPunctuation = true
-        keyboard.emojiLettersUnderEmojiKey = false
+        keyboard.emojiLettersUnderEmojiKey = true
         keyboard.spatialAutocorrect = false
         keyboard.animateSuggestions = false
         HinglishSettings(defaults: defaults).isEnabled = true
@@ -62,7 +62,7 @@ final class RetiredLabsTests: XCTestCase {
         XCTAssertFalse(GreeklishSettings(defaults: defaults).isEnabled)
         XCTAssertFalse(TwoLanguageDictationSettings(defaults: defaults).isEnabled)
         XCTAssertFalse(TypingJournalSettings(defaults: defaults).learnsPerLanguage)
-        XCTAssertTrue(keyboard.emojiLettersUnderEmojiKey, "promoted")
+        XCTAssertFalse(keyboard.emojiLettersUnderEmojiKey, "ABC back at the bar's leading end")
         XCTAssertTrue(keyboard.spatialAutocorrect, "promoted")
         XCTAssertTrue(keyboard.animateSuggestions, "promoted")
 

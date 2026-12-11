@@ -10,7 +10,9 @@ android/benchmark/typing/quality-gate.py (#2374).
 supplements) and its accent-keys.json, critical-cases.json and thresholds.json; it writes OUT/input.json
 for the opt-in TypingGateReplayTests, which types every input through FullKeyboardEngine on the
 simulator and writes OUT/output-<lang>.json. `run` does all three, one xcodebuild per language (a
-fresh process each, so one language's UITextChecker state never meets another's).
+fresh process each, so one language's UITextChecker state never meets another's), plus
+HEXMobileTests/RealThumbGateTests whenever `en` is included (without altering typing-quality.json
+or thresholds).
 
 Inputs, as quality-gate.py builds them:
 - noisy: the 2,000 sentences' hit keys and taps, moved onto Hex's layout key by key from the
@@ -288,30 +290,72 @@ def score(out, langs):
               f" {rate(r['ambiguous_harm']):>6} {sum(c['passed'] for c in r['critical_cases']):5}/{len(r['critical_cases'])}"
               f"   {'PASS' if r['passed'] else 'FAIL'}"
               f"   {rate(r['capitals']['names']):>9} {rate(r['capitals']['wrongly_capitalised']):>13}")
-    (out / 'typing-quality.json').write_text(json.dumps(dict(engine='ios-simulator', thresholds=limits, languages=results),
-                                                         ensure_ascii=False, indent=2) + '\n')
+    report = dict(engine='ios-simulator', thresholds=limits, languages=results)
+    suggestions_file = out / 'suggestions-en.json'
+    if 'en' in langs and suggestions_file.exists():
+        counts = json.loads(suggestions_file.read_text(encoding='utf-8'))
+        report['suggestions_en'] = {key: tally(counts[key]['hit'], counts[key]['total'])
+                                    for key in ('prefix1', 'prefix2', 'prefix3', 'nextWord')}
+        summary = '  '.join(f"{key} {rate(m)} ({m['count']}/{m['total']})"
+                            for key, m in report['suggestions_en'].items())
+        print(f'en top 3: {summary}')
+    (out / 'typing-quality.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
     return int(any(not r['passed'] for r in results))
 
 
-def run(out, langs, destination):
+def run_real_thumb_gate(out, destination, derived_data):
+    log = out / 'xcodebuild-real-thumb.log'
+    with log.open('w') as f:
+        code = subprocess.call(
+            ['xcodebuild', 'test', '-project', str(IOS / 'HEXMobile.xcodeproj'), '-scheme', 'HEXMobile',
+             '-destination', destination,
+             *(['-derivedDataPath', str(derived_data.resolve())] if derived_data else []),
+             '-only-testing:HEXMobileTests/RealThumbGateTests',
+             '-parallel-testing-enabled', 'NO', 'SWIFT_OPTIMIZATION_LEVEL=-O',
+             *os.environ.get('HEX_GATE_BUILD_SETTINGS', '').split()],
+            cwd=IOS, env=dict(os.environ, SWIFT_DETERMINISTIC_HASHING='1',
+                              TEST_RUNNER_SWIFT_DETERMINISTIC_HASHING='1'), stdout=f, stderr=subprocess.STDOUT)
+    if code:
+        print(f'real-thumb gate: FAIL ({code}); see {log}', file=sys.stderr)
+        return 1
+    print('real-thumb gate: PASS', file=sys.stderr)
+    return 0
+
+
+def run(out, langs, destination, derived_data):
     prepare(out, langs)
     for lang in langs:
-        env = dict(os.environ, TEST_RUNNER_HEX_TYPING_GATE=str(out), TEST_RUNNER_HEX_TYPING_GATE_LANGUAGE=lang)
+        env = dict(os.environ, TEST_RUNNER_HEX_TYPING_GATE=str(out), TEST_RUNNER_HEX_TYPING_GATE_LANGUAGE=lang,
+                   SWIFT_DETERMINISTIC_HASHING='1', TEST_RUNNER_SWIFT_DETERMINISTIC_HASHING='1')
+        suggestions = out / 'suggestions-en.json'
+        output = out / f'output-{lang}.json'
+        output.unlink(missing_ok=True)
+        if lang == 'en':
+            suggestions.unlink(missing_ok=True)
         log = out / f'xcodebuild-{lang}.log'
         with log.open('w') as f:
             code = subprocess.call(['xcodebuild', 'test', '-project', str(IOS / 'HEXMobile.xcodeproj'), '-scheme', 'HEXMobile',
-                                    '-destination', destination, '-only-testing:HEXMobileTests/TypingGateReplayTests',
+                                    '-destination', destination,
+                                    *(['-derivedDataPath', str(derived_data.resolve())] if derived_data else []),
+                                    *(['-only-testing:HEXMobileTests/SuggestionQualityReplayTests'] if lang == 'en' else []),
+                                    '-only-testing:HEXMobileTests/TypingGateReplayTests',
+                                    '-only-testing:HEXMobileTests/SpaceCursorProbeTests/testDefaultSpaceCursorDragsVerticallyAfterFreshInstallAndRetiredLabsUpgrade',
                                     '-only-testing:HEXMobileTests/RetroactiveRepairTests/testProtectedFieldTextStaysLiteral',
                                     '-only-testing:HEXMobileTests/RetroactiveRepairTests/testSearchAndAddressLayoutsKeepQueryPunctuationLiteral',
                                     '-only-testing:HEXMobileTests/RetroactiveRepairTests/testTypingModelIsHandedOnlyFieldsItMayReadAndWithoutAnswersTypesAsBefore',
+                                    '-only-testing:HEXMobileTests/KeyboardClipboardTests/testClipboardHistoryPrivacySkips',
+                                    '-only-testing:HEXMobileTests/PasswordsChipTests/testThePasswordsChipShowsInAnEmailFieldAndSwitchesKeyboards',
                                     '-parallel-testing-enabled', 'NO', 'SWIFT_OPTIMIZATION_LEVEL=-O',
                                     # HEX_GATE_BUILD_SETTINGS: extra NAME=value settings, such as signing for a fork.
                                     *os.environ.get('HEX_GATE_BUILD_SETTINGS', '').split()],
                                    cwd=IOS, env=env, stdout=f, stderr=subprocess.STDOUT)
-        if code or not (out / f'output-{lang}.json').exists():
+        if code or not output.exists() or (lang == 'en' and not suggestions.exists()):
             raise SystemExit(f'{lang}: xcodebuild failed ({code}); see {log}')
         print(f'{lang}: replayed', file=sys.stderr)
-    return score(out, langs)
+    status = score(out, langs)
+    if 'en' in langs:
+        status |= run_real_thumb_gate(out, destination, derived_data)
+    return status
 
 
 def main():
@@ -320,6 +364,7 @@ def main():
     parser.add_argument('out', nargs='?', type=Path, default=IOS / 'build/typing-gate')
     parser.add_argument('languages', nargs='*')
     parser.add_argument('--destination', help="xcodebuild destination for run, such as 'id=<SIM_UDID>'")
+    parser.add_argument('--derived-data-path', type=Path, help='isolated Xcode DerivedData directory for run')
     args = parser.parse_intermixed_args()
     langs = args.languages or LANGUAGES
     for lang in langs:
@@ -332,7 +377,7 @@ def main():
         return score(out, langs)
     if not args.destination:
         parser.error('run needs --destination')
-    return run(out, langs, args.destination)
+    return run(out, langs, args.destination, args.derived_data_path)
 
 
 if __name__ == '__main__':

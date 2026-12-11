@@ -74,6 +74,15 @@ final class FullKeyboardView: UIView {
     /// A word you typed whose slot you held: the strip offers Add to vocabulary until the text
     /// changes (`FullKeyboardView+Vocabulary`).
     var vocabularyOffer: String?
+    /// A suggested word whose slot you held, with Labs › Don't suggest words on: the strip
+    /// offers Don't suggest until the text changes (`FullKeyboardView+SuggestionBlocks`).
+    var suggestionBlockOffer: String?
+    /// Labs › Don't suggest words, as last synced.
+    var suggestionBlockSettings = SuggestionBlockSettings()
+    var suggestionBlocksEnabled = false
+    /// Words blocked where they can't be saved (Incognito, or no Full Access): kept only while
+    /// this keyboard runs.
+    var sessionSuggestionBlocks: [String] = []
     private var undoHideWork: DispatchWorkItem?
     /// The Hex key was tapped without Full Access: the strip says what dictation needs.
     var showsFullAccessHint = false
@@ -226,6 +235,10 @@ final class FullKeyboardView: UIView {
             self.engine.acceptSuggestion(suggestion)
         }
         stripView.onHoldSuggestion = { [weak self] suggestion in self?.offerVocabulary(suggestion) }
+        stripView.onPullUndo = { [weak self] in
+            guard let self, self.engine.undoCorrectionFromPull() else { return }
+            self.keyFeedback()
+        }
         stripView.onUndoDictation = { [weak self] in self?.undoDictation() }
         stripView.onPaste = { [weak self] in self?.pasteFromClipboard() }
         stripView.onHoldPaste = { [weak self] in self?.openClipboardPanelFromHold() }
@@ -241,6 +254,10 @@ final class FullKeyboardView: UIView {
             if self.dictationBlockNotice != nil { return self.model.openHexForDictationBlock() }
             if self.showsAllowPasteHint {
                 self.openPasteSettingsFromHint()
+                return
+            }
+            if let word = self.suggestionBlockOffer {
+                self.blockSuggestion(word)
                 return
             }
             if let word = self.vocabularyOffer {
@@ -308,6 +325,7 @@ final class FullKeyboardView: UIView {
             }
             self.hideUndo()
             self.vocabularyOffer = nil
+            self.suggestionBlockOffer = nil
             self.hideFullAccessHint()
             self.hideAllowPasteHint()
             self.hideModelNotice()
@@ -347,6 +365,7 @@ final class FullKeyboardView: UIView {
             usesCoreHapticsKeyTicks = initialSettings.coreHapticsKeyTicks
             engine.deletesSwipedWordsLetterByLetter = initialSettings.deletesSwipedWordsLetterByLetter
             engine.quickAccentsEnabled = initialSettings.quickAccents
+            stripView.pullUndoEnabled = initialSettings.pullDownToUndoAutocorrect
             syncEmojiShortcodes()
             hidesWordSuggestions = initialSettings.hideWordSuggestions
             syncHexPlacement()

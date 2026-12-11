@@ -1,37 +1,5 @@
 import UIKit
 
-/// One slot in the 3-column suggestion strip above the keys.
-nonisolated struct KeyboardSuggestion: Equatable, Sendable {
-    enum Kind: Equatable, Sendable {
-        /// Left slot (`"typed"`): keeps the exact characters and teaches Hex not to rewrite them.
-        case keepLiteral
-        /// Center slot: best replacement or completion (`autoReplace` highlights when Space will apply it).
-        case primary(autoReplace: Bool)
-        /// Right slot: runner-up completion or spelling guess.
-        case secondary
-        /// A word that can follow the one just finished. Only an explicit pick inserts it.
-        case nextWord
-        /// An emoji for the word just finished (Settings › Keyboard › Emoji), offered after a space,
-        /// when the strip has no words to show.
-        case emoji
-        /// Another reading of the word just swiped (Settings › Keyboard › Swipe typing): tapping it
-        /// puts it in that word's place.
-        case swiped
-        /// What you typed before autocorrect changed it, offered once the cursor is back at the
-        /// end of the corrected words (delete takes only their space): tapping it puts it back.
-        case revert
-    }
-
-    let displayText: String
-    let replacement: String
-    let kind: Kind
-
-    var willAutoReplace: Bool {
-        if case .primary(let auto) = kind { return auto }
-        return false
-    }
-}
-
 /// Cautious on-device suggestions and replace-on-space engine combining `UILexicon`,
 /// deterministic contractions/transpositions, QWERTY-ranked `UITextChecker`, and `LearnedWordsStore`.
 @MainActor
@@ -84,6 +52,7 @@ final class AutocorrectEngine {
     private(set) var lexiconTerms: [String] = []
     private var systemLexiconTerms: [String] = []
     private(set) var vocabulary: [String] = []
+    private(set) var vocabularyIndex = VocabularyIndex([])
     private(set) var suppressedInSession: Set<String> = []
     /// Learn how I type: typos you fixed the same way twice, words you explicitly turned down, and
     /// single-word dictation fixes.
@@ -124,6 +93,11 @@ final class AutocorrectEngine {
     var decoderBaselineKeys: TypingDecoder.Keys? {
         didSet { partner?.decoderBaselineKeys = decoderBaselineKeys }
     }
+    /// Unshifted geometric keycap centres (neither Adaptive touch nor Learn how I type offsets),
+    /// used to tell precise deliberate taps from slipped border taps.
+    var decoderGeometricKeys: TypingDecoder.Keys? {
+        didSet { partner?.decoderGeometricKeys = decoderGeometricKeys }
+    }
     /// Where each letter of the word being typed was tapped, one point per letter; nil when
     /// the keys don't know (the cursor moved, the text came from elsewhere).
     var decoderTaps: [CGPoint]? {
@@ -158,6 +132,15 @@ final class AutocorrectEngine {
         didSet {
             if oldValue != allowsSwearing { userWordsRevision += 1; decoderCache = nil }
             partner?.allowsSwearing = allowsSwearing
+        }
+    }
+    /// Labs › Don't suggest words (`AutocorrectEngine+SuggestionBlocks`); empty while it's off.
+    var blockedSuggestions = SuggestionBlockList() {
+        didSet {
+            guard oldValue != blockedSuggestions else { return }
+            userWordsRevision += 1
+            decoderCache = nil
+            partner?.blockedSuggestions = blockedSuggestions
         }
     }
     /// Settings › Keyboard › Auto-capitalization. Off, a fix from the dictionary or Spatial
@@ -210,6 +193,7 @@ final class AutocorrectEngine {
     /// `allowsSwearing`), unless it is your own from `UILexicon` (a Contacts name, a text
     /// replacement), as Apple's keyboard offers those.
     func mayOffer(_ candidate: String, after previous: String? = nil) -> Bool {
+        if blockedSuggestions.blocks(candidate) { return false }
         guard offensiveWords.blocks(candidate, allowSwearing: allowsSwearing, after: previous) else { return true }
         return lexiconTerms.contains { $0.caseInsensitiveCompare(candidate) == .orderedSame }
             || lexiconShortcuts.values.contains { $0.caseInsensitiveCompare(candidate) == .orderedSame }
@@ -239,7 +223,7 @@ final class AutocorrectEngine {
         }
         lexiconShortcuts = shortcuts
         systemLexiconTerms = terms
-        lexiconTerms = terms + Self.vocabularyWords(vocabulary)
+        lexiconTerms = terms + vocabularyIndex.words
         userWordsRevision += 1
         partner?.loadLexiconEntries(entries)
     }
@@ -248,7 +232,8 @@ final class AutocorrectEngine {
     func setVocabulary(_ terms: [String]) {
         guard terms != vocabulary else { return }
         vocabulary = terms
-        lexiconTerms = systemLexiconTerms + Self.vocabularyWords(terms)
+        vocabularyIndex = VocabularyIndex(terms)
+        lexiconTerms = systemLexiconTerms + vocabularyIndex.words
         userWordsRevision += 1
         decoderCache = nil
         partner?.setVocabulary(terms)
@@ -431,12 +416,15 @@ final class AutocorrectEngine {
         engine.lexiconShortcuts = lexiconShortcuts
         engine.systemLexiconTerms = systemLexiconTerms
         engine.vocabulary = vocabulary
+        engine.vocabularyIndex = vocabularyIndex
         engine.lexiconTerms = lexiconTerms
         if !learnsPerLanguage { engine.learning = learning }
         engine.allowsSwearing = allowsSwearing
+        engine.blockedSuggestions = blockedSuggestions
         engine.addsCapitals = addsCapitals
         engine.decoderKeys = decoderKeys
         engine.decoderBaselineKeys = decoderBaselineKeys
+        engine.decoderGeometricKeys = decoderGeometricKeys
         engine.decoderTaps = decoderTaps
         engine.typingLM = typingLM
         engine.typingLMReadsField = typingLMReadsField
@@ -484,12 +472,23 @@ final class AutocorrectEngine {
     }
 
     func suppressAndKeep(_ word: String) {
-        suppressedInSession.insert(word.lowercased())
-        learnedWords.recordExplicitKeep(word)
-        userWordsRevision += 1
+        let lower = word.lowercased()
+        suppressedInSession.insert(lower)
+        let isKnown = lower.count == 2 && isKnownTwoLetterForKeep(lower)
+        // "its" kept over "it's" stays for this session; for good it only leans the choice
+        // (`TypingLearning.apostropheLean`), since you mean "it's" in other sentences.
+        if TypingLearning.apostropheKey(lower) == nil, learnedWords.recordExplicitKeep(word, isKnown: isKnown) {
+            userWordsRevision += 1
+            partner?.userWordsRevision += 1
+        }
         // The partner never learns this keep itself; it only drops its copy of your words.
-        partner?.suppressedInSession.insert(word.lowercased())
-        partner?.userWordsRevision += 1
+        partner?.suppressedInSession.insert(lower)
+    }
+
+    private func isKnownTwoLetterForKeep(_ lower: String) -> Bool {
+        knowsAsTyped(lower) || hasTwoLetterNameEvidence(lower)
+            || workingPartner?.knowsAsTyped(lower) == true
+            || workingPartner?.hasTwoLetterNameEvidence(lower) == true
     }
 
     /// Your learned words changed (`AutocorrectEngine+OwnWords`): the decoder's copy, Swipe
@@ -633,16 +632,18 @@ final class AutocorrectEngine {
         }
         if let beforeInput, beforeInput.last == " " {
             let before = beforeInput.dropLast()
-            // After a comma or other mid-sentence mark and a space: words that start a clause, as
-            // Apple's bar offers there (not after a handle, a path, a number or a second space).
+            // After a comma or other mid-sentence mark and a space: the neural model's next
+            // words where it has them, else words that start a clause, as Apple's bar offers
+            // there (not after a handle, a path, a number or a second space).
             if let mark = before.last, Self.midSentenceMarks.contains(mark) {
-                return predictions(Self.clauseStarters(language), previous: nil, capitalized: capitalizesNext)
+                let neural = neuralNextWords(after: beforeInput, previous: nil, model: predictionModel)
+                return predictions(neural + Self.clauseStarters(language), previous: nil, capitalized: capitalizesNext)
             }
             guard let finished = Self.currentToken(in: String(before)) else { return [] }
             let previous = finished.lowercased()
-            var words: [String] = []
+            var words = neuralNextWords(after: beforeInput, previous: previous, model: predictionModel)
             // Jex: the neural model's likeliest words after the whole sentence so far.
-            if let lm = contextLM, language.rawValue == "en" {
+            if words.isEmpty, let lm = contextLM, language.rawValue == "en" {
                 let sentence = ContextLanguageModel.sentenceWords(String(before), dropsLast: false)
                 words = lm.nextWords(after: sentence, count: 5, allowing: { mayOffer($0, after: previous) })
             }
@@ -745,9 +746,14 @@ final class AutocorrectEngine {
         // A short prefix is usually an unfinished word. Reserve a slot for its most likely
         // completion in this phrase without changing what space does to the literal.
         var predictions: [String] = []
-        if pool.count < end, token.count <= 6, let model, model.language == language.rawValue {
+        // A prefix of more than six letters is only completed once the neural model has the
+        // word's boundary: its odds rerank the typing model's, which alone stops at six.
+        let neural = neuralSnapshot(before: beforeInput, token: token)
+        if pool.count < end, token.count <= (neural == nil ? 6 : 12), let model, model.language == language.rawValue {
             let previous = Self.previousWord(beforeInput ?? "", token: token)
-            predictions = (preparedSuggestions?.completions ?? model.completions(of: lower, after: previous, allowing: { mayOffer($0, after: previous) }))
+            predictions = (preparedSuggestions?.completions ?? model.completions(
+                of: lower, after: previous, allowing: { mayOffer($0, after: previous) }, neural: neural
+            ))
                 .map { Self.matchCase(of: token, onto: stripSpelling(of: $0)) }
             if autoFix == nil, token.count <= 3, let first = predictions.first(where: { !has($0) }) { pool.append(first) }
         }
@@ -771,6 +777,16 @@ final class AutocorrectEngine {
                         pool.append(fixed)
                     }
                     if pool.count >= end { break }
+                }
+            }
+        }
+
+        // Spatial near-misses for unknown words (never auto-replaced on space, strip-only).
+        if corrects, pool.count < end, let decision = decoderDecision(for: token) {
+            for reading in decision.nearMisses where pool.count < end && mayOffer(reading.text, replacing: token) {
+                let text = cased(stripSpelling(of: reading.text), typed: token)
+                if !has(text) {
+                    pool.append(text)
                 }
             }
         }
@@ -859,7 +875,15 @@ final class AutocorrectEngine {
     /// can, the fix in the language of the words before it, else the cheaper slip on these
     /// keys, else the keyboard's own language's. Held-out English benchmark, French beside it:
     /// 7.56% WER before, 5.79% now, against 5.75% alone.
+    /// Less Labs › Don't suggest words: a blocked fix, or a blocked word typed in full, gets none.
     func cautiousReplacement(for token: String) -> String? {
+        guard let fix = cautiousReplacementCandidate(for: token) else { return nil }
+        guard blockedSuggestions.blocks(fix) || blockedSuggestions.blocks(token), shortcut(for: token) != fix else { return fix }
+        (lastFixLanguage, lastFixNeuralDiagnostic) = (nil, nil)
+        return nil
+    }
+
+    private func cautiousReplacementCandidate(for token: String) -> String? {
         lastFixNeuralDiagnostic = nil
         if let shortcut = shortcut(for: token) {
             lastFixLanguage = nil
@@ -975,13 +999,20 @@ final class AutocorrectEngine {
 
     /// Whether `token` is a word in this language as typed: the dictionary's, one of your
     /// own (`UILexicon`, explicitly kept) or chat shorthand. A name it knows only capitalised
-    /// doesn't count ("paris").
+    /// doesn't count ("paris"), and a two-letter title-case token ("Js", "Jt") needs evidence
+    /// beyond `UITextChecker`'s title-case answer (`hasTwoLetterNameEvidence`).
     func knowsAsTyped(_ token: String) -> Bool {
         let lower = token.lowercased()
-        return Self.shorthandAllowlist.contains(lower) || learnedWords.contains(lower)
-            || lexiconTerms.contains { $0.lowercased() == lower }
-            || learning.dictationWords.contains { mayOffer($0) && $0.lowercased() == lower }
-            || checker.isWordValid(token)
+        if Self.shorthandAllowlist.contains(lower) || learnedWords.contains(lower)
+            || lexiconTerms.contains(where: { $0.lowercased() == lower })
+            || learning.dictationWords.contains(where: { mayOffer($0) && $0.lowercased() == lower }) {
+            return true
+        }
+        guard checker.isWordValid(token) else { return false }
+        if isTitleCaseTwoLetter(token), !checker.isWordValid(lower), !hasTwoLetterNameEvidence(lower) {
+            return false
+        }
+        return true
     }
 
     /// Which language the words before `token` are in: above zero the partner's, below this
@@ -1047,7 +1078,8 @@ final class AutocorrectEngine {
         // A word that may not be offered, typed in full, is a word you meant: never corrected
         // into another (as on Android: blocked by the current setting, or after its expression's
         // first word).
-        if offensiveWords.blocks(lower, allowSwearing: allowsSwearing, after: Self.previousWord(beforeInput ?? "", token: token)) {
+        if offensiveWords.blocks(lower, allowSwearing: allowsSwearing, after: Self.previousWord(beforeInput ?? "", token: token))
+            || blockedSuggestions.blocks(lower) {
             return nil
         }
         // A typo you fixed the same way at least twice (Learn how I type), unless what you
@@ -1245,38 +1277,87 @@ final class AutocorrectEngine {
 
     /// Capture UIKit/user state before crossing the worker boundary. The worker only reads
     /// value snapshots and immutable mmap models.
+    /// Maximum normalised distance from each key's geometric centre for an unknown two-letter
+    /// token's taps to count as precise deliberate hits (keeps the real-word 7-nat wall without
+    /// adding a stray title-case capital). Measured on 50 two-letter abbreviations + en/es/fr gates.
+    static let preciseTwoLetterMaxPitch = 0.25
+
     func suggestionSearch(token: String, before: String?, predictionModel: TypingDecoderModel?) -> SuggestionSearch {
         syncUserWords()
         let previous = Self.previousWord(before ?? "", token: token)
+        let known = knowsAsTyped(token) || properNoun(for: token) != nil
+        let taps = decoderTaps ?? []
+        let geometric = decoderGeometricKeys ?? decoderBaselineKeys ?? decoderKeys
+        let preciseUnknownTwoLetter = !known && token.count == 2
+            && geometric.map { TypingDecoder.arePrecise(taps, on: token, keys: $0, maxPitch: Self.preciseTwoLetterMaxPitch) } == true
         var search = SuggestionSearch(
             decoder: decoder?.model.language == language.rawValue ? decoder : nil,
-            keys: decoderKeys, baseline: decoderBaselineKeys, taps: decoderTaps ?? [],
+            keys: decoderKeys, baseline: decoderBaselineKeys, taps: taps,
             token: token, previous: previous,
-            valid: knowsAsTyped(token) || properNoun(for: token) != nil,
+            valid: known || preciseUnknownTwoLetter,
             needsPartnerDecision: workingPartner?.knowsAsTyped(token) == true,
-            vocabularySpellings: Set(Self.vocabularyWords(vocabulary) + learning.dictationWords.filter { mayOffer($0) }),
+            vocabularySpellings: vocabularyIndex.spellings.union(learning.dictationWords.lazy.filter { self.mayOffer($0) }),
             model: predictionModel?.language == language.rawValue ? predictionModel : nil,
-            offensive: offensiveWords, swearing: allowsSwearing,
+            neural: neuralSnapshot(before: before, token: token),
+            offensive: offensiveWords, swearing: allowsSwearing, blocked: blockedSuggestions,
             ownTerms: lexiconTerms + Array(lexiconShortcuts.values)
         )
         // A ready upstream snapshot replaces, rather than stacks with, Jex’s tap LM.
-        let snapshot = neuralSnapshot(before: before, token: token)
-        search.decoder?.neural = snapshot
-        if snapshot == nil, let model = search.decoder?.model {
+        search.decoder?.neural = search.neural
+        if search.neural == nil, let model = search.decoder?.model {
             search.decoder?.jexNeural = neuralContext(before: before ?? "", previous: previous, model: model)
         }
         search.decoder?.recordsNeuralDiagnostic = recordsNeuralDiagnostic
+        if preciseUnknownTwoLetter, let validMargin = search.decoder?.parameters.validMargin {
+            search.decoder?.parameters.validMargin = max(validMargin, 8.0)
+        }
+        if language == .english, token.first?.isLowercase == true {
+            search.decoder?.properNouns = HexWordList.bundled("en", "names")
+        }
         return search
     }
 
     /// `token` capitalised when it is all lowercase and the dictionary knows it only that way
     /// (a name, day or place: "mary" -> "Mary", "monday" -> "Monday"; a German noun:
-    /// "haus" -> "Haus"), else nil.
+    /// "haus" -> "Haus"), else nil. Two-letter tokens need evidence beyond `UITextChecker`'s
+    /// title-case answer (`hasTwoLetterNameEvidence`), because UIKit accepts arbitrary
+    /// capitalised two-letter pairs ("Js", "Jt", "Jn").
     func properNoun(for token: String) -> String? {
         guard token.count >= 2, token == token.lowercased(), let first = token.first else { return nil }
         let capitalised = first.uppercased() + token.dropFirst()
         guard checker.isWordValid(capitalised), !checker.isWordValid(token) else { return nil }
+        if token.count == 2, !hasTwoLetterNameEvidence(token) { return nil }
         return capitalised
+    }
+
+    private func isTitleCaseTwoLetter(_ token: String) -> Bool {
+        guard token.count == 2, let first = token.first, let second = token.last else { return false }
+        return first.isUppercase && second.isLowercase
+    }
+
+    /// Evidence that a two-letter lowercase token is a real word or name beyond
+    /// `UITextChecker`'s title-case validity check: the typing model, the language's names or
+    /// capitals table (`en.names` / `<lang>.capitals`), or your own terms.
+    func hasTwoLetterNameEvidence(_ lower: String) -> Bool {
+        if let model = contextModel ?? decoder?.model, model.language == language.rawValue,
+           model.index(of: lower) != nil || modelSpelling(of: lower) != nil {
+            return true
+        }
+        let code = language.rawValue
+        let base = String(code.prefix { $0 != "-" })
+        if language == .german, germanNouns?.percent(of: lower) != nil { return true }
+        if (HexWordList.bundled(code, "names") ?? HexWordList.bundled(base, "names"))?.contains(lower) == true {
+            return true
+        }
+        if (HexWordList.bundled(code, "capitals") ?? HexWordList.bundled(base, "capitals"))?.contains(lower) == true {
+            return true
+        }
+        return learnedWords.contains(lower)
+            || vocabularyTerm(for: lower) != nil
+            || lexiconTerms.contains { $0.lowercased() == lower }
+            || lexiconShortcuts.keys.contains { $0.lowercased() == lower }
+            || lexiconShortcuts.values.contains { $0.lowercased() == lower }
+            || learning.dictationWords.contains { mayOffer($0) && $0.lowercased() == lower }
     }
 
     /// `properNoun`, with German's noun list in front of the dictionary: a word the books write
@@ -1322,7 +1403,7 @@ final class AutocorrectEngine {
     /// Your own words for Swipe typing: Contacts names and other `UILexicon` terms, one-word
     /// text replacements, and words you explicitly kept that may be offered.
     var ownWords: [String] {
-        lexiconTerms + lexiconShortcuts.values.filter { !$0.contains(" ") }
+        (lexiconTerms + lexiconShortcuts.values.filter { !$0.contains(" ") }).filter { !blockedSuggestions.blocks($0) }
             + (learnedWords.words + learning.dictationWords).filter { mayOffer($0) }
     }
 
@@ -1344,9 +1425,9 @@ final class AutocorrectEngine {
         let id = ObjectIdentifier(model)
         if let built = userWordsBuilt, built.revision == userWordsRevision, built.model == id { return }
         let learned = (learnedWords.words + learning.dictationWords + Array(learning.typos.values)).filter { mayOffer($0) }
-        let words = lexiconTerms + Array(lexiconShortcuts.values) + learned
+        let words = (lexiconTerms + Array(lexiconShortcuts.values)).filter { !blockedSuggestions.blocks($0) } + learned
         decoder?.userWords = TypingDecoder.UserWords(words, model: model)
-        decoder?.neverSuggest = TypingDecoder.NeverSuggest(offensiveWords.blocked(allowSwearing: allowsSwearing), model: model)
+        decoder?.neverSuggest = TypingDecoder.NeverSuggest(neverOffered, model: model)
         userWordsBuilt = (userWordsRevision, id)
         decoderCache = nil
     }

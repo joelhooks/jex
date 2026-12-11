@@ -66,7 +66,8 @@ word is: an empty slot, beside the Hex key, or a bar with nothing in it,
 through the Hex key's own path (`HexKeyGesture`, `hexKeyHeld`), but not
 while the bar shows the Full Access hint or a notice. A tap there does nothing,
 a slide cancels it, and a word's slot keeps its tap and its hold (Add to
-vocabulary). The bar's Paste is plain text on the words' line, and Undo dictation,
+vocabulary on what you typed; Don't suggest on a suggested word with Labs › Don't suggest
+words on). The bar's Paste is plain text on the words' line, and Undo dictation,
 Paste and Next keyboard centre on the keyboard's middle, not the strip's. Paste shows
 only while the field is empty, as Apple's keyboard offers a copy, and Code
 from Messages only in an empty one-time-code field with a number pad or with
@@ -142,11 +143,28 @@ autocorrect count (`TypingJournal.allows`). Nothing leaves the iPhone.
   twice (never a completion, never fixed two ways) becomes a fix on space, only
   a suggestion when what you typed is a real word; an autocorrection you turned
   down twice never applies again (`TypingLearning`, read by `AutocorrectEngine`).
+  Words the same letters spell with and without an apostrophe ("its" and "it's", "id" and
+  "I'd", "were" and "we're", "well" and "we'll") are the exception: you mean each in some
+  sentence, so a fix, undo or keep between them only leans the choice the words around
+  them make, by ln((times you ended with the apostrophe + 1) / (times without + 1)) nats,
+  at most 4 (`TypingLearning.apostropheLean`), and a keep holds for the session but never
+  joins your own words. Twenty "its" to "it's" fixes lean about 3 nats: "Its fine" and
+  "what its learned" become "it's" while "wagged its tail" and "on its way" stay. Dax's
+  Typing insights listed "its → it's 20×" while "its" never changed, as a real word only
+  ever got the fix as a suggestion and one undo blocked it everywhere. A lean of 1 nat or
+  more also lets the words' costs decide without a word pair the typing model knows. Only
+  "its" is leaned toward "it's": an "it's" autocorrect made is taken back on the next word
+  alone ("it's tail").
+  Typing insights lists the words you fix most so any pair can be edited or
+  removed on its own without erasing everything.
 - **Your own words (`LearnedWordsStore`, `keyboard.learnedWords` in the App Group):**
   words space leaves alone and reads your slips as ("moonquikl" becomes "moonquill"),
   10,000 at most. A word gets there two ways. Kept over an autocorrection (tapping what
   you typed in the strip, taking a correction back, or erasing it and typing the word
-  again): the first keep stores it, with Learn how I type on or off. Or, while Learn how I
+  again): the first keep stores words of three or more letters and known two-letter words,
+  with Learn how I type on or off, while an unknown two-letter token requires two keeps in
+  any session (counted beside the list in `pending` while Learn how I type is on; `TypingLearning`
+  likewise requires two rejections below three letters). Or, while Learn how I
   type is on, typed as it is and left to stand in three keyboard sessions (one each time
   the keys meet a field): a word no dictionary, typing model, Contacts name, text
   replacement or vocabulary entry knows (`AutocorrectEngine.isOwnWordCandidate`), three to
@@ -282,8 +300,11 @@ decoder's to weigh. Any reading of the taps, even one short of its margin, leave
 decision with the decoder.
 
 The language model weighs the model's `TypingDecoder.Parameters.candidates` nearest words
-for a word (5: with 12 or 16 it read more held-out words wrong than it fixed, in four of
-five languages). Many words are equally near (every word one added letter away, for one),
+for a word (5: widening the whole pool to 8, 10, 12 or 16 read more held-out words wrong
+than it fixed). When `maxEdits > 0`, `TypingDecoder.search` also tracks zero-edit
+(same-length substitution) readings in the same beam pass and appends any top-`limit` ones
+displaced by one-edit insertions or deletions, so one-edit words cannot crowd out a
+neighbour-key substitution (`jt` → `it`, `js` → `is`). Many words are equally near (every word one added letter away, for one),
 and which of them made the cut used to follow a dictionary's own order, which changes
 from launch to launch: the same taps could read differently on two days, and two runs of
 the typing gate disagreed (25 of 44,575 held-out inputs). The cut now follows a set order
@@ -330,8 +351,14 @@ restores 86.1% of the accents the gate counts (81.1% with `UITextChecker`). Engl
 and German keep `UITextChecker`: their own lists moved a gate number the wrong way.
 English's [typing policy checks](typing-policy-h1.md) protect technical tokens and precise
 unknown names, recover a missed space before a shifted proper name, and restore unknown
-proper-name possessives. `en.names` copies Android's capitalization shares solely for these
-policy decisions; it does not change English's dictionary validity or capitalization rules.
+proper-name possessives. `en.names` (and `<lang>.capitals` in other languages) is also checked alongside the typing
+model and the user's own terms so a two-letter token is never treated as known or
+capitalised from `UITextChecker`'s title-case answer alone (`properNoun`, `knowsAsTyped`);
+it does not alter `SystemTextChecker.ownWords`. When both taps of an unknown two-letter
+token land nearer their own unshifted geometric key centres than any other key's and within
+0.25 normalised key pitch (`TypingDecoder.arePrecise`, `AutocorrectEngine.preciseTwoLetterMaxPitch`),
+`suggestionSearch` keeps the real-word margin (`valid = true`) without adding a stray capital,
+so deliberate abbreviations stay literal while off-centre slips and strong bigrams still correct.
 An ambiguous shifted neighbour of `I` waits for the following word's Space. The real-word
 margin stays at seven nats except for a lowercase, spatially ambiguous substitution backed
 by a strong explicit bigram, where it is 5.5 nats.
@@ -399,11 +426,11 @@ keyboard learns where you land on each physical
 letter key, on this device, and Spatial autocorrect's decoder and the strip read your
 taps with those personal centres (`AdaptiveTouch.swift`). Keycaps, hit rectangles
 (unless Shift key targets, below, is on), the next-letter claims and Swipe typing are
-unchanged, and it never makes an automatic
-correction the keyboard wouldn't make with it off: space puts in a personal reading
-only when the centres read without it also clear it by the margin
-(`AutocorrectEngine.decoderBaselineKeys`, `TypingDecoder.replaces`), else their own
-decision, and joining two words at the space bar's edge is theirs alone to decide;
+unchanged, and space checks personal readings against the centres read without it
+(`AutocorrectEngine.decoderBaselineKeys`, `TypingDecoder.replaces`) — except a same-length,
+single neighbour-key substitution that the personal centres already clear by the full margin
+(`SuggestionSearch`) — else uses their own decision, and joining two words at the space
+bar's edge is theirs alone to decide;
 what only the personal centres read better is offered in the strip. Until a
 profile is in use the keys read exactly as with it off, Learn how I type's per-letter
 offsets included: on for everyone, it must cost no one what was already learned
@@ -417,8 +444,8 @@ their place at once). Once one is in use those offsets stop moving the decoder's
   next-letter odds claimed), a picked suggestion of the same length (at most two letters
   changed), a word kept over an autocorrection by tapping it in the strip, and a letter
   erased and retyped as a neighbour (the erased tap is labelled with the letter that
-  replaced it). Never an autocorrection left in place or taken back (or a word before it
-  revised, or two joined), a word no list knows, a swipe, a
+  replaced it). Never a lone one-letter word, an autocorrection left in place or taken back
+  (or a word before it revised, or two joined), a word no list knows, a swipe, a
   slide, a strip touch, an accent pick, or a password, code, email, URL, secure or
   no-autocorrect field. A tap counts in full within 0.55 key pitch of its keycap's centre,
   less out to 0.85, and not at all beyond. Taps and words wait in
@@ -480,14 +507,20 @@ their place at once). Once one is in use those offsets stop moving the decoder's
   below, also where nothing reads the taps again (a word the typing model lacks, a
   language without one). Anchored: three quarters of each learned offset is used; only a
   touch within a fifth of a pitch of the neighbouring key's hit frame can be read as that
-  neighbour, and only when its centre fits the touch better by half a nat, so the middle
-  of every key always types that key; and nothing moves until Adaptive touch has a
+  neighbour, and only when its centre fits the touch better by half a nat beyond any
+  pre-existing unshifted stock advantage on staggered rows (so zero or irrelevant offsets
+  never move a border), and the middle of every key always types that key; and nothing moves
+  until Adaptive touch has a
   profile in use, or with Adaptive touch off. The next-letter odds still have the last
   word, such a touch teaches Adaptive touch nothing (as one the odds claimed), and it
   keeps its key through the usual few points of drift from where it came down. Off, every
   touch types the key drawn under it, as before.
 
-## Smart context autocorrect (Settings › Labs › Smart context autocorrect)
+## Smart context autocorrect (upstream / Jex debug only)
+
+Jex release builds do not show, download, or load upstream’s Smart Context typing model.
+Jex keeps its own tap and next-word model. The upstream implementation below is only
+available in debug builds for evaluation.
 
 Off until turned on (`experiments.smartContextAutocorrect`, `--experiment-smart-context`), on
 an iPhone with 6 GB of memory or more (`TypingLMHardwareGate`; below that the switch is
@@ -544,6 +577,20 @@ not be there.
   alone). Mixing never takes a correction away: one the typing model alone would make
   stands unless the neural model objects. Your own words are never argued with, and the
   `/` sure fixes run without it.
+- **The strip's next words (`AutocorrectEngine.neuralNextWords`, `TypingDecoder.completions`):**
+  a boundary's row also keeps its likeliest 24 whole words (one token each, letters or an
+  apostrophe, never a piece), and `KeyboardNeuralLM` tells the keys when they are stored
+  (`TypingLMScoring.setBoundaryObserver`). The three slots then refresh without a keystroke
+  if the cursor is still at that boundary, and without touching the text or flashing an
+  empty slot. After a space, and after a comma, semicolon, colon or dash and a space, the
+  model's words come first, then `.hextm`'s bigrams and the language's common words; every
+  one must be in the typing model, pass `mayOffer` and have single-token whole-word odds of
+  its own (the same rarity check as a correction), so an offensive word, a piece or a word
+  the language doesn't have never shows. A word under way is completed the same way:
+  prefixes up to 12 letters instead of 6, the typing model's best 16 reranked by
+  `TypingLMBlend` with the model's own words that start with it. The first word of a text
+  or a line keeps the starters, and with no snapshot the strip is exactly the one the
+  typing model and dictionary show.
 - **The word before (`stageNeuralRepair`, `applyNeuralRepair`):** when a word is finished
   and none of `RetroactiveWordRepair`'s own fixes took the one before it, the keys ask the
   model which of that word's readings fits with the new word after it: the other readings
@@ -573,6 +620,28 @@ Spatial autocorrect's readings (`TypingDecoder.NeverSuggest`, so the models stil
 them as words). An expression is blocked only as the pair ("blow job"), never its words
 alone. A word it may not offer, typed in full, is never corrected (as on Android); your own `UILexicon` words
 (Contacts names, text replacements) are always offered.
+
+## Don't suggest words (full keyboard, Settings › Labs)
+
+Off by default (`experiments.suggestionBlocks`, App Group). Holding a word the strip
+suggested (a completion or correction, a next word, a swipe's other reading) shows
+"“word”" over "Never suggested again" with a Don't suggest chip, in the Add to vocabulary
+notice's place, until the text changes; holding what you typed (the left slot) still offers
+Add to vocabulary, and an emoji or the word autocorrect replaced offers nothing. Never in a
+field that takes text as typed (`needsLiteralText`: secure, email, URL, username, one-time
+code) or one that takes no words. The chip adds the word, lowercased, to
+`suggestionBlocks.words` (at most 500, 64 characters each), and the keyboard holds the list
+in memory (`SuggestionBlockList`, read once per settings sync, only with the Lab on), so a
+keystroke's check is one set lookup. A blocked word, matched whatever its capitals or as
+one word of a phrase, is never shown in the strip (`FullKeyboardEngine.publishSuggestions`
+filters every result, a background search's late one included), suggested by either
+language, put in by space or a slash, swiped, or written by a repair (retroactive, or the
+neural model's): it joins `OffensiveWords` in `mayOffer`, the strip worker's search and the
+decoders' `NeverSuggest`. Your text replacements still apply. A blocked word typed in full
+stays as typed and keeps its left slot. With Incognito on, or without Full Access, nothing is
+written: the notice says so and the word is blocked only while this keyboard runs. Labs lists
+the saved words, each with an ✕ to have it suggested again; Add to vocabulary takes a word
+off the list too. Unit tests only (`SuggestionBlockTests`).
 
 ## Swipe typing (Settings › Keyboard › Swipe typing)
 
@@ -617,20 +686,26 @@ tap that slid: its letter goes in as a tap's would ("a" dragged a little too far
 back), unless it read as a word that starts and ends on that key ("lol").
 `SwipeDecoder` is a shape-matching decoder after SHARK2: the path is resampled to 32
 points in key pitches; words come from the language's typing model by the keys the
-path starts and ends near (each start letter is one range of the sorted word list,
+path starts and ends near (up to 4 start keys; each start letter is one range of the sorted word list,
 read in place from the memory-mapped model, so nothing is built or kept between
 swipes), kept when every key lies near the path and their ideal path (the polyline
 through their keys' centres) is about as long; each is scored on location (point by
 point, then dynamic time warping for the best 80), shape, and how near its first and
-last keys the finger went down and lifted, the best 80 also on how their keys account
+last keys the finger went down and lifted (with log-determinant-normalised per-key 2D
+Gaussian endpoint costs on English QWERTY, applied to both `geo` and `cost`), the best 80 also on how their keys account
 for where the finger turned and, from the touches' times, where it slowed (an edit
 distance: a turn or pause no key of the word explains costs, and so does a key the word
 goes straight through without a pause on it), and weighed with the model's word-pair
 frequency after the word before. A straight stroke runs over the letters between its
 ends, so the path alone can't tell "tired" from "tied" or "wire" from "write" (X
 tester: guesses didn't account for the letters under the swipe); a pause on r can, and a
-small single-key loop or stationary hold disambiguates doubled letters ("too" from "to",
-"off" from "of", "poll" from "pool") with 240 Hz coalesced touches feeding the stroke.
+verified closed single-key loop (measured over spatially thinned 0.08-pitch points with
+consistent signed winding, enclosed area, compactness, and tight closure, off when
+`loopMaxExtent <= 0`) or stationary non-drifting end/corner hold (within 0.12 pitch,
+at least 105 ms motionless or 180 ms hovering, excluding touch-down hesitation, lift-off
+deceleration, and smooth hairpin reversals above 135°) awards at most one bonus per
+repeated letter ("too" from "to", "off" from "of", "poll" from "pool") with 240 Hz
+coalesced touches feeding the stroke.
 English contractions, which the Google Books model barely counts, and your own words
 (Contacts names and other `UILexicon` terms, one-word
 text replacements, words you kept) are read beside it. It never reads a slur, and reads
@@ -729,6 +804,11 @@ dictation is in the language the space bar shows, in the iPhone's region where A
 `KeyboardLanguage.dictationLanguage`; none for Srpski), in the keyboard and in Hex,
 which prepares the new language between dictations (TestFlight build 56: with the
 keyboard on Español, dictation stayed English and Spanish came out "incomprehensible").
+Hex reads the App Group's language and engine switches (`EngineSettings`: Multilingual, the
+14-language model) again each time it comes to the front (`followEngineSettings`), not only
+in a warm session or a keyboard handoff: a launch before the iPhone's first unlock reads
+them all as off, and German then stayed on an English reading until the language was
+switched away and back in Settings.
 Spanish is the iPhone's Spanish, not always Spain's: a region Apple has keeps it
 (es-CL on a Chilean phone), es-419, es-CO and any other Latin American or United
 States region is es-US, then es-MX, plain `es` and no Spanish preferred language
@@ -1069,8 +1149,14 @@ keeps every key whole and in place, and beyond that the keycaps and the gaps bet
 Dictating no longer grows the keyboard. On the iPhone Duo (`KeyboardPosture`,
 model `iPhone19,4`) iOS sets third-party keyboards in an inset platter with a band
 of its own above them, so the strip has no gap there, and the keys follow Apple's
-for each screen: 56 pt rows folded, 59.7 pt unfolded and turned, 51.7 pt unfolded
-upright, starting as far in from the screen's side as Apple's. Folded, the cover
+for each screen: 56 pt rows folded, 63.7 pt unfolded upright (49.6 pt keycaps on 14.1 pt
+gaps) and 55.1 pt unfolded and turned (41.7 pt on 13.4 pt), starting as far in from the
+screen's side as Apple's. The unfolded rows are Apple's, from #3683's screenshots beside
+its keyboard on a Duo (iOS 27.3): 637, 701, 764.7 and 828.3 pt down the 951 pt screen, and
+441.3, 496.7, 551.7 and 606.7 on the 669 pt one. Hex drew 59.7 and 51.7 pt rows, a row 3.3
+and 4 pt short, its keyboard 17 and 7 pt shorter with every row under Apple's. Row 4 stands
+3.3 pt (upright) and 4 pt (turned) above where iOS ends Hex's view, so the rows land on
+Apple's lines counted up from the bottom. Folded, the cover
 screen was measured beside Apple's keyboard on a Duo: its keycaps start 18.5 pt in
 (54.5 px of 1375 at 2.95 px per point), and row 4 stands on row 3's columns: 123
 from the edge to a gap before z, the globe on z (without it, space starts there),
@@ -1255,8 +1341,8 @@ key. Apple's split follows its own Split Keyboard preference, which a keyboard e
 can't read, so Hex splits whenever the Duo is in that posture (the iOS 27.2 simulator
 has Apple's off until `KeyboardShouldSplitInDefaultContext` is set). Settings › Labs ›
 Join the keyboard when unfolded (off by default, `experiments.joinKeyboardWhenUnfolded`,
-App Group) draws one joined keyboard there instead: unfoldedWide's own 39 pt rows on a
-51.7 pt row pitch, 19 pt in from the keyboard's own side as unfoldedTall's keys sit
+App Group) draws one joined keyboard there instead: unfoldedWide's own 41.7 pt rows on
+a 55.1 pt row pitch, 19 pt in from the keyboard's own side as unfoldedTall's keys sit
 from its screen's, with the iPhone's portrait bottom row (123 and the globe to z's
 right edge, the emoji key on x's column when the globe shows, space after them,
 return from m). Off, nothing changes.
@@ -1315,12 +1401,17 @@ the 11- and 13-inch's tab, caps lock and extra keys are a later step), counted f
 screen's bottom, where iPadOS leaves 20 pt empty under a third-party keyboard (3 pt under
 Apple's). Which way up comes from the keyboard's width against the screen, not the size
 classes, which an iPad keeps regular either way. Above the rows the strip is Apple's 44 pt
-bar with the words centred, and above it 44 pt stay clear, as the dictation bar keeps them:
-iPadOS always adds its own 55 pt bar above a docked keyboard (undo, redo, paste; empty in
-Windowed Apps), and in some apps it draws that bar over the keyboard's top instead (Notes on
-an iPad mini, iPadOS 26.6, TestFlight). So Hex is taller than Apple's (353 against 282 pt
-on the mini and 11-inch upright). Docked, the labels keep their upright sizes turned, and
-keys show no balloons, as Apple's don't.
+bar with the words centred, and above it 44 pt stay clear on iPadOS 26 only, as the
+dictation bar keeps them: iPadOS always adds its own 55 pt bar above a docked keyboard
+(undo, redo, paste; empty in Windowed Apps), and on iPadOS 26 some apps draw that bar over
+the keyboard's top instead (Notes on an iPad mini, iPadOS 26.6, TestFlight), so Hex kept the
+room clear there. iPadOS 27 draws the bar above the keyboard: Safari on an 11-inch iPad Pro
+(iPadOS 27.2.1, #3744) put it in the platter's own band and Hex's 44 pt sat empty, on top of
+its empty strip and the gap under it, which is the "very high empty space above the keys"
+the issue reports. So KeyboardMetrics.padKeepsShortcutBarClear keeps the room on 26 and drops
+it on 27, where Hex is Apple's height: the rows are counted up from the view's bottom, so
+every key stays exactly where it was and only the space above the strip goes. Docked, the
+labels keep their upright sizes turned, and keys show no balloons, as Apple's don't.
 Floating (iPadOS makes every keyboard 320 pt wide, with no bar above and its own globe and
 dictation band below), Hex is Apple's floating keyboard: 26 × 38.25 pt keys on a 54.3 pt
 pitch, 35.5 pt shift and delete, 123, space and return on row 3's columns, and the strip
@@ -1482,6 +1573,20 @@ without the space, and turns the fix down for the session. Space keeps the fix. 
 comes back whenever the cursor is at the end of the latest autocorrection again, revisions
 ("well see" to "we'll see") and joins included. Text replacements offer none, as on Apple's.
 
+### Pull down to undo autocorrect (Settings › Labs › Typing, off by default)
+
+After Space changes “teh ” to “the ”, pull down from the suggestion bar about
+one key height and lift. Jex restores “teh ” with its space. If you already
+backspaced to the undo arrow, pulling down works like tapping that arrow.
+
+The gesture starts on the bar, moves at least 40 points down and travels at
+least twice as far down as sideways. Letter swipes and space-bar drags keep
+their gestures. A selection, a changed correction, a protected field, or a
+swipe in progress prevents the edit. The recognizer is disabled with the Lab off.
+
+- Stored as `experiments.pullDownToUndoAutocorrect` in the App Group; without Full Access
+  the keyboard reads it as off.
+
 ## Key clicks
 
 Every key of the full keyboard (delete, shift, 123 and return included, and
@@ -1640,3 +1745,25 @@ archives static view snapshots rather than hosting live `CAMetalLayer`s.
 Meter polling stays alive through a temporary non-recording state of the
 same capture; it resumes app levels and keyboard snapshots when the recorder
 is ready again. Capture completion, interruption, and Stop end polling.
+
+## Bring your desktop vocabulary to Jex
+
+With Hex running on the desktop, run this from the repository root. Pick a new
+filename each time. The exporter creates an owner-only file and refuses to overwrite it.
+
+```sh
+hex vocabulary list --json | python3 ios/scripts/export-vocabulary.py ~/my-words.hexwords
+```
+
+Move the file privately with AirDrop or Files. Open it in Jex or use Settings ›
+Dictation › Custom vocabulary › Words file. Review the additions and clashes,
+choose Add, and turn on Custom vocabulary for dictation. The keyboard uses
+the saved terms for typing and swiping. The phone holds up to 100 terms.
+You can undo the import. Repeat to add new words. Removing a word on the
+desktop leaves your phone's copy alone.
+
+By default only spellings travel. Pass `--include-sounds-like` before the
+filename to include alternate spellings as dictation replacements. Review
+the Word replacements section carefully. A common word used as an alias can
+also occur in ordinary speech. Deselect that section to import just the terms.
+Keep these files out of Git. No transcript or typing journal is needed.

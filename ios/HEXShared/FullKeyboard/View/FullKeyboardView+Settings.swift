@@ -117,6 +117,7 @@ extension FullKeyboardView {
             engine.autoCapitalizes = kbSettings.autoCapitalization
             engine.deletesSwipedWordsLetterByLetter = kbSettings.deletesSwipedWordsLetterByLetter
             engine.quickAccentsEnabled = kbSettings.quickAccents
+            stripView.pullUndoEnabled = kbSettings.pullDownToUndoAutocorrect
             syncEmojiShortcodes()
             let selectionEnabled = kbSettings.twoThumbSelection
             engine.trackpadSelectionState.enabled = selectionEnabled
@@ -124,6 +125,10 @@ extension FullKeyboardView {
             engine.trackpad2D = kbSettings.trackpad2D
             engine.spaceCursorSpeed = kbSettings.cursorSpeed
             engine.longPressDelay = kbSettings.longPressDelay.seconds
+            if engine.incognito != kbSettings.incognito {
+                suggestionBlockOffer = nil
+                sessionSuggestionBlocks.removeAll()
+            }
             engine.incognito = kbSettings.incognito
             switchesForPasswords = kbSettings.switchForPasswords
             plane.showsIncognito = kbSettings.incognito
@@ -167,6 +172,7 @@ extension FullKeyboardView {
                 engine.autocorrect.setVocabulary(vocabulary)
                 engine.refreshSuggestions()
             }
+            syncSuggestionBlocks()
             let wantsSwearing = kbSettings.suggestSwearWords
             if engine.autocorrect.allowsSwearing != wantsSwearing {
                 engine.autocorrect.allowsSwearing = wantsSwearing
