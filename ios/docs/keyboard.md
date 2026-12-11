@@ -1550,6 +1550,20 @@ without the space, and turns the fix down for the session. Space keeps the fix. 
 comes back whenever the cursor is at the end of the latest autocorrection again, revisions
 ("well see" to "we'll see") and joins included. Text replacements offer none, as on Apple's.
 
+### Pull down to undo autocorrect (Settings › Labs › Typing, off by default)
+
+After Space changes “teh ” to “the ”, pull down from the suggestion bar about
+one key height and lift. Jex restores “teh ” with its space. If you already
+backspaced to the undo arrow, pulling down works like tapping that arrow.
+
+The gesture starts on the bar, moves at least 40 points down and travels at
+least twice as far down as sideways. Letter swipes and space-bar drags keep
+their gestures. A selection, a changed correction, a protected field, or a
+swipe in progress prevents the edit. The recognizer is disabled with the Lab off.
+
+- Stored as `experiments.pullDownToUndoAutocorrect` in the App Group; without Full Access
+  the keyboard reads it as off.
+
 ## Key clicks
 
 Every key of the full keyboard (delete, shift, 123 and return included, and

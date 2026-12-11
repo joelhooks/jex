@@ -164,6 +164,7 @@ struct FullKeyboardSettings {
         static let quickAccents = "experiments.quickAccents"
         static let emojiShortcodes = "experiments.emojiShortcodes"
         static let smartContextAutocorrect = "experiments.smartContextAutocorrect"
+        static let pullDownToUndoAutocorrect = "experiments.pullDownToUndoAutocorrect"
     }
 
     private let defaults: UserDefaults?
@@ -544,6 +545,14 @@ struct FullKeyboardSettings {
     var smartContextAutocorrect: Bool {
         get { defaults?.object(forKey: Key.smartContextAutocorrect) as? Bool ?? false }
         nonmutating set { defaults?.set(newValue, forKey: Key.smartContextAutocorrect) }
+    }
+
+    /// Settings › Labs › Pull down to undo autocorrect (off by default): while the strip offers
+    /// A downward pull on the strip restores the word immediately after a correction
+    /// or when the undo arrow is showing. Off by default.
+    var pullDownToUndoAutocorrect: Bool {
+        get { defaults?.object(forKey: Key.pullDownToUndoAutocorrect) as? Bool ?? false }
+        nonmutating set { defaults?.set(newValue, forKey: Key.pullDownToUndoAutocorrect) }
     }
 
     /// Settings › Keyboard › Auto-start: when the dictation bar starts dictating by itself.

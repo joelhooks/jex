@@ -117,6 +117,7 @@ extension FullKeyboardView {
             engine.autoCapitalizes = kbSettings.autoCapitalization
             engine.deletesSwipedWordsLetterByLetter = kbSettings.deletesSwipedWordsLetterByLetter
             engine.quickAccentsEnabled = kbSettings.quickAccents
+            stripView.pullUndoEnabled = kbSettings.pullDownToUndoAutocorrect
             syncEmojiShortcodes()
             let selectionEnabled = kbSettings.twoThumbSelection
             engine.trackpadSelectionState.enabled = selectionEnabled

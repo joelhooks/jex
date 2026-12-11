@@ -37,6 +37,23 @@ extension FullKeyboardEngine {
         return suggestions
     }
 
+    /// Accept a pull immediately after the correcting space or after backspacing to
+    /// the undo chip. Verify the host text before touching it, even if our shadow lags.
+    @discardableResult
+    func undoCorrectionFromPull() -> Bool {
+        guard !needsLiteralText, !isSwiping, (target.selectedText ?? "").isEmpty,
+              let before = textBefore, before == typingContext else { return false }
+        if let revert = suggestions.first, revert.kind == .revert {
+            acceptSuggestion(revert)
+            return typingContext != before
+        }
+        guard !spacePending, before.last == " ", activeRetroactiveUndo == nil else { return false }
+        let anchor = String(before.dropLast())
+        guard let correction = autocorrect.revertibleCorrection(before: anchor) else { return false }
+        restore(correction, before: anchor, ending: " ")
+        return true
+    }
+
     /// The strip's revert: what you typed back in place of the latest autocorrection, without
     /// the space or mark delete took, as Apple's bubble puts it back; space then keeps it.
     /// For a live retroactive `t-1` repair, restores `w_{t-1}` while keeping `w_t` intact.
@@ -48,6 +65,10 @@ extension FullKeyboardEngine {
         guard let correction = autocorrect.revertibleCorrection(before: before) else {
             return refreshSuggestions()
         }
+        restore(correction, before: before, ending: "")
+    }
+
+    private func restore(_ correction: AutocorrectEngine.AppliedCorrection, before: String?, ending: String) {
         retroactiveRepair.clearTransient()
         autocorrect.forgetCorrection()
         typingLog?.edit("autocorrect_undo", [
@@ -56,13 +77,13 @@ extension FullKeyboardEngine {
             TypingLogField("src", .string("strip")),
         ])
         let prefix = before.map { String($0.dropLast(correction.corrected.count)) }
-        let rendered = smartened(correction.original, after: .some(prefix?.last))
+        let rendered = smartened(correction.original, after: .some(prefix?.last)) + ending
         rememberTypingContext(before: prefix, inserted: rendered)
         tokenTaps.removeAll()
         finishedWord = nil
         adaptiveLearning?.undone(original: correction.original)
         withOwnEdit {
-            for _ in 0..<correction.corrected.count {
+            for _ in 0..<(correction.corrected.count + ending.count) {
                 target.deleteBackward()
             }
             target.insertText(rendered)

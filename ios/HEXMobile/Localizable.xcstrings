@@ -6837,6 +6837,26 @@
         }
       }
     },
+    "Pull down to undo autocorrect" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下拉撤销自动更正"
+          }
+        }
+      }
+    },
+    "Drag down from the suggestion bar right after a correction to put your word back" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "单词被自动更正后，立即从建议栏向下拖动即可恢复原词"
+          }
+        }
+      }
+    },
     "14-language speech model" : {
       "localizations" : {
         "zh-Hans" : {

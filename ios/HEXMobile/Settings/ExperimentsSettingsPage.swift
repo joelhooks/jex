@@ -202,6 +202,14 @@ struct ExperimentsSettingsPage: View {
             SettingsDivider()
 
             SettingsToggleRow(
+                title: String(localized: "Pull down to undo autocorrect"),
+                detail: String(localized: "Drag down from the suggestion bar right after a correction to put your word back"),
+                isOn: keyboardBinding(\.pullDownToUndoAutocorrect)
+            )
+
+            SettingsDivider()
+
+            SettingsToggleRow(
                 title: String(localized: "Emoji shortcodes"),
                 detail: String(localized: "Type a colon and a name, like :pizza, to pick an emoji"),
                 isOn: keyboardBinding(\.emojiShortcodes)
