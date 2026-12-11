@@ -36,6 +36,36 @@ compiles it, loads it and asks it a word boundary and a clause. `scripts/typing-
 replay types with the switch on when `TEST_RUNNER_HEX_TYPING_GATE_SMART_CONTEXT=1` is set
 beside `HEX_TYPING_LM_DIR`.
 
+### Measuring keyboard latency
+
+From `ios/`, generate the project and run the optimized tests on one simulator.
+Use the same simulator, model files and build settings for both revisions.
+
+```sh
+xcodegen generate
+TEST_RUNNER_JEX_PERFORMANCE=1 TEST_RUNNER_SWIFT_DETERMINISTIC_HASHING=1 \
+  xcodebuild test -project HEXMobile.xcodeproj -scheme HEXMobile \
+  -destination "id=<SIM_UDID>" -parallel-testing-enabled NO SWIFT_OPTIMIZATION_LEVEL=-O \
+  -only-testing:HEXMobileTests/AutocorrectBenchmarkTests \
+  -only-testing:HEXMobileTests/SwipeBenchmarkTests \
+  -only-testing:HEXMobileTests/KeyboardPerformanceTests
+```
+
+Run each revision three times without other builds running. Compare the median of
+the three p50 values and the median of the three p95 values. Check the top-one
+and top-three counts, clean false positives, retype results and ordered output
+checksums before interpreting the timings.
+
+- `HEX-BENCH-TAP` times the space tap that commits a word.
+- `HEX-PR2-SWIPE` times one decoded gesture.
+- `JEX-PERF context` prepares the growing sentence at each word boundary in a batch.
+- `JEX-PERF completions` filters a batch of prefixes of one to six letters.
+- `JEX-PERF next-word` predicts three words at one boundary. It skips when the
+  optional language model is absent.
+
+These measure software work in milliseconds. Screen refresh and physical touch
+latency require separate measurements on a phone.
+
 ### Replaying real typing
 
 `TypingReplayTests` runs converted swipe or tap recordings through the live key plane,
