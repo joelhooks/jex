@@ -396,6 +396,10 @@ nonisolated final class ContextLanguageModel: @unchecked Sendable {
         return x.map { $0 / m }
     }
 
+    // Reused on every keystroke. Apostrophes inside contractions and at either
+    // edge of a token carry meaning for the model.
+    private static let outerPunctuation = CharacterSet.punctuationCharacters.subtracting(CharacterSet(charactersIn: "'’"))
+
     /// The words of the sentence `before` ends in, oldest first, without a word still being
     /// typed at its end (`dropsLast`): what follows the last . ! ? or new line, split on
     /// spaces, each word's outer punctuation removed (its apostrophes kept).
@@ -403,8 +407,8 @@ nonisolated final class ContextLanguageModel: @unchecked Sendable {
         var text = Substring(before)
         if let cut = text.lastIndex(where: { ".!?\n".contains($0) }) { text = text[text.index(after: cut)...] }
         var words = text.split(whereSeparator: { $0 == " " || $0 == "\t" }).map {
-            String($0).trimmingCharacters(in: CharacterSet.punctuationCharacters.subtracting(CharacterSet(charactersIn: "'’")))
-                .replacingOccurrences(of: "’", with: "'")
+            let word = $0.trimmingCharacters(in: outerPunctuation)
+            return word.unicodeScalars.contains("’") ? word.replacingOccurrences(of: "’", with: "'") : word
         }.filter { !$0.isEmpty }
         if dropsLast, !words.isEmpty, before.last.map({ $0 != " " }) ?? false { words.removeLast() }
         return words

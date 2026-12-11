@@ -58,6 +58,21 @@ final class KeyboardPerformanceTests: XCTestCase {
         }
     }
 
+    func testSentenceContextPreservesPunctuationRules() {
+        let before = "Old sentence! «We’re»   ‘going’ to (Café), today"
+        XCTAssertEqual(ContextLanguageModel.sentenceWords(before, dropsLast: true),
+                       ["We're", "going'", "to", "Café"])
+        XCTAssertEqual(ContextLanguageModel.sentenceWords("I'm here ", dropsLast: true), ["I'm", "here"])
+        XCTAssertEqual(ContextLanguageModel.sentenceWords("Hi. Word", dropsLast: false), ["Word"])
+    }
+
+    func testContextPreparation() throws {
+        let inputs = sentence.indices.map { sentence.prefix($0 + 1).joined(separator: " ") }
+        try benchmark("context", samples: 200) { _ in
+            inputs.flatMap { ContextLanguageModel.sentenceWords($0, dropsLast: true) }
+        }
+    }
+
     func testSequentialPredictions() throws {
         guard let model = ContextLanguageModel.bundled else { throw XCTSkip("Optional model absent") }
         let contexts = sentence.indices.map { Array(sentence.prefix($0 + 1)) }
