@@ -425,15 +425,15 @@ nonisolated struct SwipeDecoder: Sendable {
         let n = p.samples
         let bandWidth = max(1, Int(p.band * Double(n)))
 
-        var pool = Array(words.indices)
-        if pool.count > p.prefilter {
-            let rough = pool.map { c -> Double in
+        let pool: [Int]
+        if words.count > p.prefilter {
+            pool = Self.selectPrefilterIndices(count: words.count, limit: p.prefilter) { c in
                 let from = Int(offsets[c]), to = Int(offsets[c + 1])
                 return startCost[Int(sequence[from])] + endCost[Int(sequence[to - 1])]
                     + p.locationWeight * nearness[c] + activeLmWeight * lmCost(Int(words[c]), after: quickPrev)
             }
-            pool.sort { rough[$0] < rough[$1] }
-            pool.removeLast(pool.count - p.prefilter)
+        } else {
+            pool = Array(words.indices)
         }
 
         var template = [Vec](repeating: Vec(x: 0, y: 0), count: n)
