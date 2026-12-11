@@ -59,6 +59,14 @@ nonisolated struct OffensiveWords: Equatable, Sendable {
             case nil: false
             }
         }
+        // Most candidates are single words. Avoid allocating substrings and an array
+        // for each contender, while still checking expressions across the word boundary.
+        guard !entries.isEmpty, !candidate.isEmpty else { return false }
+        if !candidate.utf8.contains(where: { $0 == 0x20 || $0 == 0x2D }) {
+            if blocked(candidate) { return true }
+            guard let previous else { return false }
+            return blocked(previous + " " + candidate)
+        }
         let parts = candidate.split(whereSeparator: { $0 == " " || $0 == "-" }).map(String.init)
         guard let first = parts.first else { return false }
         if parts.contains(where: blocked) { return true }
