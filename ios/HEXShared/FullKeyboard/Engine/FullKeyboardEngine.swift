@@ -504,7 +504,9 @@ final class FullKeyboardEngine {
         ))))
     }
 
-    private func publishSuggestions(_ next: [KeyboardSuggestion]) {
+    /// Every result, late ones too, loses Don't suggest's words here (`SuggestionBlockList`).
+    private func publishSuggestions(_ offered: [KeyboardSuggestion]) {
+        let next = autocorrect.blockedSuggestions.filtered(offered)
         guard next != suggestions else { return }
         suggestions = next
         typingLog?.suggestionsChanged(next)
@@ -1205,7 +1207,8 @@ final class FullKeyboardEngine {
         let fixLanguage = autocorrect.lastFixLanguage
         let word = fix?.replacement ?? token
         if !sureOnly, let finished = finishedWord,
-           let revised = evaluateRetroactiveRevision(finished: finished, plainToken: token, nextWord: word, ending: ending, before: before) {
+           let revised = evaluateRetroactiveRevision(finished: finished, plainToken: token, nextWord: word, ending: ending, before: before),
+           !autocorrect.blockedSuggestions.blocks(revised.to) {
             spaceDecodeUs = Int((DispatchTime.now().uptimeNanoseconds - decodeStarted) / 1_000)
             swipedWord = nil
             stagedOwnWord = nil

@@ -98,17 +98,16 @@ final class SwipeTyping {
 
     var isSwiping: Bool { active != nil }
 
-    /// Words never offered (slurs, and swear words unless Suggest swear words is on), the
-    /// language's contractions, and your own words; rebuilt only when one of them changed.
+    /// Words never offered (slurs, swear words unless Suggest swear words is on, and Labs ›
+    /// Don't suggest words), the language's contractions, and your own words; rebuilt only when
+    /// one of them changed.
     func syncWords() {
         let autocorrect = engine.autocorrect
         let revision = autocorrect.ownWordsRevision
         guard revision != ownWordsRevision else { return }
         ownWordsRevision = revision
         let model = decoder.model
-        let blocked = TypingDecoder.NeverSuggest(
-            autocorrect.offensiveWords.blocked(allowSwearing: autocorrect.allowsSwearing), model: model
-        )
+        let blocked = TypingDecoder.NeverSuggest(autocorrect.neverOffered, model: model)
         var extra = SwipeDecoder.ExtraWords()
         if model.language == KeyboardLanguage.english.rawValue {
             extra.add(AutocorrectEngine.englishContractions, cost: { SwipeDecoder.costOfContraction($0) }, model: model, contractions: true)

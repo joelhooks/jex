@@ -74,6 +74,15 @@ final class FullKeyboardView: UIView {
     /// A word you typed whose slot you held: the strip offers Add to vocabulary until the text
     /// changes (`FullKeyboardView+Vocabulary`).
     var vocabularyOffer: String?
+    /// A suggested word whose slot you held, with Labs › Don't suggest words on: the strip
+    /// offers Don't suggest until the text changes (`FullKeyboardView+SuggestionBlocks`).
+    var suggestionBlockOffer: String?
+    /// Labs › Don't suggest words, as last synced.
+    var suggestionBlockSettings = SuggestionBlockSettings()
+    var suggestionBlocksEnabled = false
+    /// Words blocked where they can't be saved (Incognito, or no Full Access): kept only while
+    /// this keyboard runs.
+    var sessionSuggestionBlocks: [String] = []
     private var undoHideWork: DispatchWorkItem?
     /// The Hex key was tapped without Full Access: the strip says what dictation needs.
     var showsFullAccessHint = false
@@ -247,6 +256,10 @@ final class FullKeyboardView: UIView {
                 self.openPasteSettingsFromHint()
                 return
             }
+            if let word = self.suggestionBlockOffer {
+                self.blockSuggestion(word)
+                return
+            }
             if let word = self.vocabularyOffer {
                 self.addToVocabulary(word)
                 return
@@ -312,6 +325,7 @@ final class FullKeyboardView: UIView {
             }
             self.hideUndo()
             self.vocabularyOffer = nil
+            self.suggestionBlockOffer = nil
             self.hideFullAccessHint()
             self.hideAllowPasteHint()
             self.hideModelNotice()

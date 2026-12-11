@@ -7766,6 +7766,96 @@
           }
         }
       }
+    },
+    "Don't suggest" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不再建议"
+          }
+        }
+      }
+    },
+    "Never suggested again" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以后不会再建议"
+          }
+        }
+      }
+    },
+    "Not saved while Incognito is on" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无痕模式开启时不会保存"
+          }
+        }
+      }
+    },
+    "Not saved without Full Access" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未开启完全访问时不会保存"
+          }
+        }
+      }
+    },
+    "Don't suggest words" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不再建议某些词"
+          }
+        }
+      }
+    },
+    "Hold a suggested word to stop the keyboard offering it" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按住建议的词，键盘便不再提供它"
+          }
+        }
+      }
+    },
+    "Hold a suggested word in the keyboard, then tap Don't suggest" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在键盘中按住建议的词，然后轻点“不再建议”"
+          }
+        }
+      }
+    },
+    "Tap × to have a word suggested again" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "轻点 × 让该词重新被建议"
+          }
+        }
+      }
+    },
+    "Suggest %@ again" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新建议“%@”"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

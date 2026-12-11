@@ -244,6 +244,7 @@ extension FullKeyboardEngine {
         let before = finished.before + word
         guard autocorrect.typingLMReadsField, typingContext == before + ending,
               !retroactiveRepair.isSuppressed(wrong: finished.text, right: replacement),
+              !autocorrect.blockedSuggestions.blocks(replacement),
               let verified = canRewriteFinishedWord(finished, plainToken: word, ending: ending, before: before, committed: ending),
               let raw = target.documentContextBeforeInput else { return }
         // The word just finished may have been corrected itself: its revert goes with this one's.

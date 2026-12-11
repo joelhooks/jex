@@ -41,6 +41,11 @@ struct ExperimentsSettingsPage: View {
         return AdaptiveTouchSettings().isEnabled(fullAccess: KeyboardBridge().fullAccessSeenAt != nil)
     }
 
+    private var suggestionBlocksOn: Bool {
+        _ = revision
+        return SuggestionBlockSettings().isEnabled
+    }
+
     private var keyboardThemesOn: Bool {
         _ = revision
         return FullKeyboardSettings().keyboardThemesEnabled
@@ -62,6 +67,7 @@ struct ExperimentsSettingsPage: View {
         }
         .animation(HexMotion.settleAnimation(reduceMotion: reduceMotion), value: adaptiveTouchOn)
         .animation(HexMotion.settleAnimation(reduceMotion: reduceMotion), value: keyboardThemesOn)
+        .animation(HexMotion.settleAnimation(reduceMotion: reduceMotion), value: suggestionBlocksOn)
         .onAppear {
             cleanupAvailability = AppleIntelligenceCleanupAvailability.current
             refreshAdaptiveTouchStatus()
@@ -214,6 +220,23 @@ struct ExperimentsSettingsPage: View {
                 detail: String(localized: "Type a colon and a name, like :pizza, to pick an emoji"),
                 isOn: keyboardBinding(\.emojiShortcodes)
             )
+
+            SettingsDivider()
+
+            SettingsToggleRow(
+                title: String(localized: "Don't suggest words"),
+                detail: String(localized: "Hold a suggested word to stop the keyboard offering it"),
+                isOn: toggleBinding(
+                    { SuggestionBlockSettings().isEnabled },
+                    { SuggestionBlockSettings().isEnabled = $0 }
+                )
+            )
+
+            if suggestionBlocksOn {
+                SuggestionBlocksEditor()
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 12)
+            }
         }
     }
 

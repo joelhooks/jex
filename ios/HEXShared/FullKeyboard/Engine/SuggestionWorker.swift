@@ -19,6 +19,8 @@ nonisolated struct SuggestionSearch: Sendable {
     var neural: TypingLMSnapshot?
     var offensive: OffensiveWords
     var swearing: Bool
+    /// Labs › Don't suggest words: never offered, even when one is your own.
+    var blocked = SuggestionBlockList()
     var ownTerms: [String]
 
     struct Result: Sendable {
@@ -44,7 +46,8 @@ nonisolated struct SuggestionSearch: Sendable {
     }
 
     func allows(_ word: String) -> Bool {
-        !offensive.blocks(word, allowSwearing: swearing, after: previous)
+        guard !blocked.blocks(word) else { return false }
+        return !offensive.blocks(word, allowSwearing: swearing, after: previous)
             || ownTerms.contains { $0.caseInsensitiveCompare(word) == .orderedSame }
     }
 

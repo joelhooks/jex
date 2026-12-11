@@ -134,6 +134,15 @@ final class AutocorrectEngine {
             partner?.allowsSwearing = allowsSwearing
         }
     }
+    /// Labs › Don't suggest words (`AutocorrectEngine+SuggestionBlocks`); empty while it's off.
+    var blockedSuggestions = SuggestionBlockList() {
+        didSet {
+            guard oldValue != blockedSuggestions else { return }
+            userWordsRevision += 1
+            decoderCache = nil
+            partner?.blockedSuggestions = blockedSuggestions
+        }
+    }
     /// Settings › Keyboard › Auto-capitalization. Off, a fix from the dictionary or Spatial
     /// autocorrect's model adds no capital you didn't type, as Apple's keyboard with
     /// Auto-Capitalization off: "i" stays "i", "im" becomes "i'm", "mary" stays "mary" and
@@ -184,6 +193,7 @@ final class AutocorrectEngine {
     /// `allowsSwearing`), unless it is your own from `UILexicon` (a Contacts name, a text
     /// replacement), as Apple's keyboard offers those.
     func mayOffer(_ candidate: String, after previous: String? = nil) -> Bool {
+        if blockedSuggestions.blocks(candidate) { return false }
         guard offensiveWords.blocks(candidate, allowSwearing: allowsSwearing, after: previous) else { return true }
         return lexiconTerms.contains { $0.caseInsensitiveCompare(candidate) == .orderedSame }
             || lexiconShortcuts.values.contains { $0.caseInsensitiveCompare(candidate) == .orderedSame }
@@ -410,6 +420,7 @@ final class AutocorrectEngine {
         engine.lexiconTerms = lexiconTerms
         if !learnsPerLanguage { engine.learning = learning }
         engine.allowsSwearing = allowsSwearing
+        engine.blockedSuggestions = blockedSuggestions
         engine.addsCapitals = addsCapitals
         engine.decoderKeys = decoderKeys
         engine.decoderBaselineKeys = decoderBaselineKeys
@@ -864,7 +875,15 @@ final class AutocorrectEngine {
     /// can, the fix in the language of the words before it, else the cheaper slip on these
     /// keys, else the keyboard's own language's. Held-out English benchmark, French beside it:
     /// 7.56% WER before, 5.79% now, against 5.75% alone.
+    /// Less Labs › Don't suggest words: a blocked fix, or a blocked word typed in full, gets none.
     func cautiousReplacement(for token: String) -> String? {
+        guard let fix = cautiousReplacementCandidate(for: token) else { return nil }
+        guard blockedSuggestions.blocks(fix) || blockedSuggestions.blocks(token), shortcut(for: token) != fix else { return fix }
+        (lastFixLanguage, lastFixNeuralDiagnostic) = (nil, nil)
+        return nil
+    }
+
+    private func cautiousReplacementCandidate(for token: String) -> String? {
         lastFixNeuralDiagnostic = nil
         if let shortcut = shortcut(for: token) {
             lastFixLanguage = nil
@@ -1059,7 +1078,8 @@ final class AutocorrectEngine {
         // A word that may not be offered, typed in full, is a word you meant: never corrected
         // into another (as on Android: blocked by the current setting, or after its expression's
         // first word).
-        if offensiveWords.blocks(lower, allowSwearing: allowsSwearing, after: Self.previousWord(beforeInput ?? "", token: token)) {
+        if offensiveWords.blocks(lower, allowSwearing: allowsSwearing, after: Self.previousWord(beforeInput ?? "", token: token))
+            || blockedSuggestions.blocks(lower) {
             return nil
         }
         // A typo you fixed the same way at least twice (Learn how I type), unless what you
@@ -1279,7 +1299,7 @@ final class AutocorrectEngine {
             vocabularySpellings: vocabularyIndex.spellings.union(learning.dictationWords.lazy.filter { self.mayOffer($0) }),
             model: predictionModel?.language == language.rawValue ? predictionModel : nil,
             neural: neuralSnapshot(before: before, token: token),
-            offensive: offensiveWords, swearing: allowsSwearing,
+            offensive: offensiveWords, swearing: allowsSwearing, blocked: blockedSuggestions,
             ownTerms: lexiconTerms + Array(lexiconShortcuts.values)
         )
         // A ready upstream snapshot replaces, rather than stacks with, Jex’s tap LM.
@@ -1383,7 +1403,7 @@ final class AutocorrectEngine {
     /// Your own words for Swipe typing: Contacts names and other `UILexicon` terms, one-word
     /// text replacements, and words you explicitly kept that may be offered.
     var ownWords: [String] {
-        lexiconTerms + lexiconShortcuts.values.filter { !$0.contains(" ") }
+        (lexiconTerms + lexiconShortcuts.values.filter { !$0.contains(" ") }).filter { !blockedSuggestions.blocks($0) }
             + (learnedWords.words + learning.dictationWords).filter { mayOffer($0) }
     }
 
@@ -1405,9 +1425,9 @@ final class AutocorrectEngine {
         let id = ObjectIdentifier(model)
         if let built = userWordsBuilt, built.revision == userWordsRevision, built.model == id { return }
         let learned = (learnedWords.words + learning.dictationWords + Array(learning.typos.values)).filter { mayOffer($0) }
-        let words = lexiconTerms + Array(lexiconShortcuts.values) + learned
+        let words = (lexiconTerms + Array(lexiconShortcuts.values)).filter { !blockedSuggestions.blocks($0) } + learned
         decoder?.userWords = TypingDecoder.UserWords(words, model: model)
-        decoder?.neverSuggest = TypingDecoder.NeverSuggest(offensiveWords.blocked(allowSwearing: allowsSwearing), model: model)
+        decoder?.neverSuggest = TypingDecoder.NeverSuggest(neverOffered, model: model)
         userWordsBuilt = (userWordsRevision, id)
         decoderCache = nil
     }

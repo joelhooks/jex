@@ -66,7 +66,8 @@ word is: an empty slot, beside the Hex key, or a bar with nothing in it,
 through the Hex key's own path (`HexKeyGesture`, `hexKeyHeld`), but not
 while the bar shows the Full Access hint or a notice. A tap there does nothing,
 a slide cancels it, and a word's slot keeps its tap and its hold (Add to
-vocabulary). The bar's Paste is plain text on the words' line, and Undo dictation,
+vocabulary on what you typed; Don't suggest on a suggested word with Labs › Don't suggest
+words on). The bar's Paste is plain text on the words' line, and Undo dictation,
 Paste and Next keyboard centre on the keyboard's middle, not the strip's. Paste shows
 only while the field is empty, as Apple's keyboard offers a copy, and Code
 from Messages only in an empty one-time-code field with a number pad or with
@@ -619,6 +620,28 @@ Spatial autocorrect's readings (`TypingDecoder.NeverSuggest`, so the models stil
 them as words). An expression is blocked only as the pair ("blow job"), never its words
 alone. A word it may not offer, typed in full, is never corrected (as on Android); your own `UILexicon` words
 (Contacts names, text replacements) are always offered.
+
+## Don't suggest words (full keyboard, Settings › Labs)
+
+Off by default (`experiments.suggestionBlocks`, App Group). Holding a word the strip
+suggested (a completion or correction, a next word, a swipe's other reading) shows
+"“word”" over "Never suggested again" with a Don't suggest chip, in the Add to vocabulary
+notice's place, until the text changes; holding what you typed (the left slot) still offers
+Add to vocabulary, and an emoji or the word autocorrect replaced offers nothing. Never in a
+field that takes text as typed (`needsLiteralText`: secure, email, URL, username, one-time
+code) or one that takes no words. The chip adds the word, lowercased, to
+`suggestionBlocks.words` (at most 500, 64 characters each), and the keyboard holds the list
+in memory (`SuggestionBlockList`, read once per settings sync, only with the Lab on), so a
+keystroke's check is one set lookup. A blocked word, matched whatever its capitals or as
+one word of a phrase, is never shown in the strip (`FullKeyboardEngine.publishSuggestions`
+filters every result, a background search's late one included), suggested by either
+language, put in by space or a slash, swiped, or written by a repair (retroactive, or the
+neural model's): it joins `OffensiveWords` in `mayOffer`, the strip worker's search and the
+decoders' `NeverSuggest`. Your text replacements still apply. A blocked word typed in full
+stays as typed and keeps its left slot. With Incognito on, or without Full Access, nothing is
+written: the notice says so and the word is blocked only while this keyboard runs. Labs lists
+the saved words, each with an ✕ to have it suggested again; Add to vocabulary takes a word
+off the list too. Unit tests only (`SuggestionBlockTests`).
 
 ## Swipe typing (Settings › Keyboard › Swipe typing)
 

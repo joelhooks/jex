@@ -60,7 +60,8 @@ final class KeyboardStripView: UIView {
         }
     }
     var onSelectSuggestion: ((KeyboardSuggestion) -> Void)?
-    /// A slot was held (half a second): the word you typed offers Add to vocabulary.
+    /// A slot was held (half a second): the word you typed offers Add to vocabulary, and with
+    /// Labs › Don't suggest words on, a suggested word offers Don't suggest.
     var onHoldSuggestion: ((KeyboardSuggestion) -> Void)?
     var onUndoDictation: (() -> Void)?
     var onPaste: (() -> Void)?

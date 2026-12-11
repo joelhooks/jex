@@ -125,6 +125,10 @@ extension FullKeyboardView {
             engine.trackpad2D = kbSettings.trackpad2D
             engine.spaceCursorSpeed = kbSettings.cursorSpeed
             engine.longPressDelay = kbSettings.longPressDelay.seconds
+            if engine.incognito != kbSettings.incognito {
+                suggestionBlockOffer = nil
+                sessionSuggestionBlocks.removeAll()
+            }
             engine.incognito = kbSettings.incognito
             switchesForPasswords = kbSettings.switchForPasswords
             plane.showsIncognito = kbSettings.incognito
@@ -168,6 +172,7 @@ extension FullKeyboardView {
                 engine.autocorrect.setVocabulary(vocabulary)
                 engine.refreshSuggestions()
             }
+            syncSuggestionBlocks()
             let wantsSwearing = kbSettings.suggestSwearWords
             if engine.autocorrect.allowsSwearing != wantsSwearing {
                 engine.autocorrect.allowsSwearing = wantsSwearing
