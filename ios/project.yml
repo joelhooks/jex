@@ -45,8 +45,8 @@ targets:
       - path: ../app/AppIcon.icon
         buildPhase: resources
       # Jex: the neural language model, copied in from outside the repository (ios/NeuralLM/README.md).
-      - path: NeuralLM/jex-lm.bin
-        optional: true
+      - path: NeuralLM
+        includes: ["jex-lm.bin"]
         buildPhase: resources
     dependencies:
       - package: FluidAudio
@@ -154,8 +154,8 @@ targets:
       # the iPhone's language where Hex is translated.
       - HEXMobile/Localizable.xcstrings
       # Jex: the neural language model, copied in from outside the repository (ios/NeuralLM/README.md).
-      - path: NeuralLM/jex-lm.bin
-        optional: true
+      - path: NeuralLM
+        includes: ["jex-lm.bin"]
         buildPhase: resources
     dependencies:
       # Dictation › Speech model in keyboard: Parakeet in the keyboard (KeyboardParakeet).
