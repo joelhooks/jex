@@ -3,7 +3,7 @@
 Jex is an iOS keyboard fork of [anomalyco/hex](https://github.com/anomalyco/hex) (MIT), built for local on-device voice dictation and fast everyday typing.
 
 > **No third-party weights or binaries are distributed in this repository.**
-> Jex builds and runs out of the box on Hex's built-in typing model and on-device speech models. If you want the optional neural next-word/context LSTM (`jex-lm.bin`), see [Optional neural language model](#optional-neural-language-model-jex-lmbin) below for how to extract and convert it yourself from a signed Gboard Android APK.
+> Jex builds and runs out of the box on Hex's built-in typing model and on-device speech models. If you want the optional neural next-word/context LSTM (`jex-lm.bin`), see [Optional neural language model](#3-optional-neural-language-model-jex-lmbin) below for how to extract and convert it yourself from a signed Gboard Android APK.
 
 ## What Jex adds over upstream Hex iOS
 
@@ -12,6 +12,26 @@ Jex is an iOS keyboard fork of [anomalyco/hex](https://github.com/anomalyco/hex)
 - **Optional neural context LM (`ContextLanguageModel`)** that runs a compact int8 word-level LSTM over the sentence so far (via Accelerate, mmapped) to blend with Hex's spatial decoder and power next-word predictions in the strip.
 - **Protected-field fencing & Passwords chip:** username, email, one-time-code, and card fields stay literal (no autocorrect or clipboard-history leakage), with a quick Passwords chip on sign-in fields to hand off to Apple's AutoFill keyboard.
 - **Incognito mode** (nothing learned or kept while enabled), opt-in **Clipboard History**, swipe learning from tapped words, one-shot keep, and a pruned Labs surface.
+
+### Teach the keyboard your words
+
+- In **Settings › Labs › Typing**, enable **Pull down to undo autocorrect**.
+  If Space changes a word, drag down from the suggestion bar about one key
+  height to restore the original and keep the space.
+- Enable **Don't suggest words** in the same section. Hold a suggestion and
+  tap **Don't suggest**. Tap × beside the word in Labs to allow it again.
+  Holding the word you typed still offers **Add to vocabulary**.
+- Open **Typing insights** to edit or remove a learned fix individually.
+- To [bring desktop vocabulary to Jex](ios/docs/keyboard.md#bring-your-desktop-vocabulary-to-jex),
+  run this from the repository root with desktop Hex open. Open the resulting
+  file in Jex and review the terms before adding them.
+
+```sh
+hex vocabulary list --json | python3 ios/scripts/export-vocabulary.py ~/my-words.hexwords
+```
+
+The file stays local until you move it. Sound-alikes become dictation replacements
+on iPhone, so the exporter leaves them out unless you pass `--include-sounds-like`.
 
 ---
 
