@@ -547,7 +547,6 @@ struct FullKeyboardSettings {
         nonmutating set { defaults?.set(newValue, forKey: Key.smartContextAutocorrect) }
     }
 
-    /// Settings › Labs › Pull down to undo autocorrect (off by default): while the strip offers
     /// A downward pull on the strip restores the word immediately after a correction
     /// or when the undo arrow is showing. Off by default.
     var pullDownToUndoAutocorrect: Bool {
