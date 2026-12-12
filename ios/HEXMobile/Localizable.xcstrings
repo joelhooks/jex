@@ -1,6 +1,156 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Stream while speaking" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "边说边上传"
+          }
+        }
+      }
+    },
+    "Upload audio as you speak. Astra transcribes once you stop." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "说话时同步上传音频，停止后由 Astra 转写。"
+          }
+        }
+      }
+    },
+    "Stream to your private server?" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要边说边上传到你的私人服务器吗？"
+          }
+        }
+      }
+    },
+    "Your server receives up to 30 seconds as you speak, even if you cancel. Only finished short recordings go to OpenAI. Your proxy may keep audio or text. Incognito stays on this iPhone." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "说话时，你的服务器会接收最多 30 秒的录音，即使取消也一样。只有已完成的短录音才会发给 OpenAI。代理可能保留录音或文本。隐身模式下仅在此 iPhone 上听写。"
+          }
+        }
+      }
+    },
+    "Streaming unavailable" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法实时上传"
+          }
+        }
+      }
+    },
+    "Check Tailscale and your relay version. Astra will still try after you stop." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查 Tailscale 和中继服务器版本。停止录音后仍会尝试使用 Astra。"
+          }
+        }
+      }
+    },
+    "Astra" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Astra"
+          }
+        }
+      }
+    },
+    "Astra on stop" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止后用 Astra"
+          }
+        }
+      }
+    },
+    "Streaming to relay" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在上传到中继服务器"
+          }
+        }
+      }
+    },
+    "Streaming" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在上传"
+          }
+        }
+      }
+    },
+    "On-device" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本机听写"
+          }
+        }
+      }
+    },
+    "Astra unavailable · On-device" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Astra 不可用 · 本机听写"
+          }
+        }
+      }
+    },
+    "Local fallback" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已切换至本机"
+          }
+        }
+      }
+    },
+    "Over 30s · On-device" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "超过 30 秒 · 本机听写"
+          }
+        }
+      }
+    },
+    "Local · over 30s" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本机 · 超过 30 秒"
+          }
+        }
+      }
+    },
     "Checking the private server…" : {
       "localizations" : {
         "zh-Hans" : {

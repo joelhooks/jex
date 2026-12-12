@@ -67,11 +67,15 @@ each page's title lined up with its cards' leading edge. An iPhone (compact widt
   default until you choose, Medium or Strong; choosing one plays a key tick at it), Emoji key,
   Emoji suggestions (Full only; the strip's emoji, with or without the key) and Clear emoji
   history while either is on, which asks first; and a field to try the keyboard in.
-- **Privacy:** "Everything stays on this iPhone", Learn how I type (what it
+- **Privacy:** "Typing data stays on this iPhone", Learn how I type (what it
   learned below the switch), and under **Advanced**, Record typing logs (off
   by default) with its Typing logs viewer while it's on; last, under **Feedback**, what
   Send feedback sends and when (only in a build with a report key).
-- **Labs**, in four groups: **Dictation**: Two-language dictation, Voice isolation and Clean up with Apple Intelligence;
+- **Labs** includes [Astra dictation](dictation.md#astra-dictation) under **Dictation**
+  only when the build contains a relay endpoint. **Stream while speaking** appears
+  after enabling Astra. Both switches start off and require separate confirmation.
+  Privacy shows the current audio route.
+- **Other Labs** include **Dictation** options such as Voice isolation and Clean up with Apple Intelligence,
   **Languages**: Hinglish (Hindi in Latin letters), Greeklish (Greek in Latin letters),
   Korean keyboard (두벌식), Swipe typing in more languages (on until turned off) and German spatial autocorrect
   (greyed, its value kept, unless Autocorrect and Spatial autocorrect are on); **Keyboard

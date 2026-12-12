@@ -56,18 +56,36 @@ stays off. Turn it off to keep subsequent dictations local. An upload already ma
 cannot be recalled.
 
 Start and stop a short recording manually in the app, the keyboard or a warm session.
-Jex sends only the final mono 16 kHz PCM16 samples and the style choice through the
-private server to OpenAI. Plain dictation uses punctuation. Verbatim asks for
-`[pause]` and `[laughs]`. Existing local correction, style and translation steps
-still apply. No typing context, vocabulary or live partials go with the recording.
-The relay accepts one request at a time and six per minute. A timeout, empty result
-or relay error uses the local engine without a retry. A failed request may already
-have sent audio.
+There are two ways to send the same mono 16 kHz PCM16 samples and style choice.
+
+- **Astra on stop** is the default once you enable Astra. The phone waits until
+  you finish, then sends one recording to your relay.
+- **Stream while speaking** has its own confirmation and audio-free relay check.
+  It starts off, including on upgrade. It overlaps transfer to the relay with
+  recording. **Streaming** appears when the phone starts uploading. If you stop
+  before any samples are available, Jex uses the original whole recording path.
+  Turning off Astra clears the streaming preference.
+
+The phone sends only samples while recording. On stop it sends any remaining
+samples, a style byte and a SHA-256 digest of the finalized samples and style.
+The relay checks the digest before making one request to OpenAI. Cancel before
+stop, lose permission, or speak for more than 30 seconds and the relay may have
+received part of the recording, but it discards the incomplete upload. It never
+forwards a partial recording. The relay accepts one request at a time and six
+starts per minute. A timeout, empty result or relay error uses the local engine
+without a retry. A failed request may already have sent audio.
+
+Astra returns one final transcript. Plain dictation uses punctuation. Verbatim
+asks for `[pause]` and `[laughs]`. Existing local correction, style and translation
+steps still apply. The iPhone supplies [Live words](#while-the-keyboard-records-live-words-settings--dictation-ios-26)
+where available. No typing context, vocabulary or partial text accompanies the audio.
 
 Incognito, protected fields, missing Full Access in the keyboard, automatic starts,
-cold handoffs, recovered recordings, shortcuts and recordings over 30 seconds stay
-local. The keyboard requires the same identified document at start and stop.
-Older App Group commands have no permission to upload.
+cold handoffs, recovered recordings and shortcuts use local recognition. The
+keyboard requires the same identified document at start and stop. During a warm
+upload the keyboard also confirms the job after each batch of samples is read.
+Only a job ID and timestamp cross the App Group for this check. Missing or stale
+confirmation ends the upload. Older commands grant no permission to upload.
 
 ### Private build configuration
 
@@ -83,7 +101,8 @@ Provide the ignored
 `ios/HEXShared/JexDictationRelay.plist` to XcodeGen. Its only entry is a string
 `Endpoint` containing the relay's HTTPS tailnet URL ending in `/v1/dictate`. Both
 the app and extension need this resource. It contains no key or other credentials.
-Omit it to hide the Lab and disable the entire path. Run `AstraDictationTests`
+Omit it to hide the Lab and disable the entire path. Run `AstraDictationTests`,
+`AstraStreamTests` and `DictationStateMachineTests`
 with synthetic audio. The standalone Mac smoke test in `ios/scripts` is separate
 from the app and uses synthesized speech only.
 

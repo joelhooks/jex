@@ -24,6 +24,14 @@ What the simulator proves and what only a physical iPhone can.
   record with the microphone on with Hex closed, Hex open and idle, a warm
   session on, and during in-keyboard dictation (WebKit's `videoChat` session,
   which Hex can't change), and compare.
+- **[Astra dictation](dictation.md#astra-dictation)** uses synthetic samples and
+  a test transport in `AstraDictationTests`, `AstraStreamTests` and
+  `DictationStateMachineTests`. They cover the separate opt-ins, sample order,
+  final digest, cancellation, permission changes, time limit, local fallback and
+  status in the app and keyboard. A physical phone is still needed to check its
+  Tailscale identity, upload timing during a real recording, and route labels
+  in a host app. Try a manual recording with streaming off, another with it on,
+  one in Incognito and one with the network disconnected.
 - **Live words (In bar and Into field):** `LiveDictationTests` cover how results become the
   words shown, the defaults, the end of a long dictation, and Into field's
   typing, revising, taking back, stopping when the field changes or an app reports no text,

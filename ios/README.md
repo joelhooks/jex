@@ -10,7 +10,10 @@ Dictation runs on the iPhone: Apple Speech on iOS 26+
 FluidAudio Parakeet V2 (iOS 18+, English), and `SFSpeechRecognizer` before
 iOS 26. The keyboard dictates by itself on iOS 26+ (in-keyboard dictation), or
 over the shared App Group in a warm session.
-Audio stays local by default. [Astra dictation](relay/README.md) is an optional Lab for personal builds. Jex removes each capture file after
+Audio stays local by default. Personal builds can offer [Astra dictation](relay/README.md)
+in Labs. A second switch starts the upload while you speak. The [keyboard
+labels](docs/keyboard.md#where-dictation-ran) tell you when the upload starts
+and which engine returned the text. Jex removes each capture file after
 inference, cancellation, or failure.
 
 This README is the map. Signing details live in [`Signing/README.md`](Signing/README.md), optional

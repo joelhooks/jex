@@ -325,6 +325,12 @@ struct ContentView: View {
 
             stageBar
 
+            if let status = dictation.astraStatus {
+                Text(status.label)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(HexTheme.textMuted)
+            }
+
             if hasTranscript {
                 transcriptCard
                     .transition(.opacity.combined(with: .scale(scale: 0.98)))
@@ -657,6 +663,11 @@ struct ContentView: View {
 
     private var transcriptCard: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if let status = dictation.transcriptStatus {
+                Text(status.label)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(HexTheme.textMuted)
+            }
             Text(dictation.transcript)
                 .font(.body)
                 .lineSpacing(3)

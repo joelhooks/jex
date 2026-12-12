@@ -979,7 +979,8 @@ final class FullKeyboardView: UIView {
             clipboard: clipboardOffer,
             fullAccessHint: showsFullAccessHint && !model.hasFullAccess,
             notice: dictationBlockNotice ?? allowPasteNotice ?? vocabularyNotice ?? stoppedNotice ?? translationNotice ?? modelNotice,
-            showsClipboardHistory: showsClipboardHistoryInStrip
+            showsClipboardHistory: showsClipboardHistoryInStrip,
+            astraResult: model.astraResult
         )
     }
 
@@ -1026,7 +1027,8 @@ final class FullKeyboardView: UIView {
         guard let panel = recordingPanel, showsRecording else { return }
         panel.update(
             phase: model.dotScopePhase,
-            style: model.style
+            style: model.style,
+            status: model.activeAstraStatus
         )
     }
 

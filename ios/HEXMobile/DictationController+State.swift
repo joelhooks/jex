@@ -117,6 +117,7 @@ extension DictationController {
         let preferences: DictationPipeline.Preferences
         let usesCleanup: Bool
         let allowsAstra: Bool
+        let stream: AstraStream?
         /// Snapshot of the speech engine active when capture started, for cleanup ASR policy.
         let engine: DictationEngine
         /// Whether the keyboard gets the raw transcript to learn from.

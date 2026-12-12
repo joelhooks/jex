@@ -123,6 +123,8 @@ final class DictationController {
 
     var isModelReady = false
     var transcript = ""
+    private(set) var astraStatus: AstraStatus?
+    private(set) var transcriptStatus: AstraStatus?
     @ObservationIgnored var audioLevel: Float = 0
     @ObservationIgnored var loudnessDB: Float = -120
     @ObservationIgnored private var rawRecordingDuration: TimeInterval = 0
@@ -337,6 +339,7 @@ final class DictationController {
 
     func transition(capture newCapture: Capture) {
         let oldPhase = phase
+        if !newCapture.isBusy { astraStatus = nil }
         capture = newCapture
         didTransitionPhase(from: oldPhase)
     }
@@ -520,6 +523,7 @@ final class DictationController {
         let hadKeyboardJob = capture.keyboardJobID != nil
         if case .recording(let session) = capture {
             stopMetering()
+            session.stream?.cancel()
             session.capture.stop()
             try? fileManager.removeItem(at: session.capture.url)
         }
@@ -543,6 +547,7 @@ final class DictationController {
     }
 
     func clearTranscript() {
+        transcriptStatus = nil
         transcript = ""
         copied = false
     }
@@ -575,6 +580,7 @@ final class DictationController {
             jobGeneration &+= 1
             transition(capture: .idle)
             stopMetering()
+            session.stream?.cancel()
             session.capture.stop()
             try? fileManager.removeItem(at: session.capture.url)
             audioLevel = 0
@@ -656,6 +662,7 @@ final class DictationController {
             modelState = .ready
         }
         transition(capture: .opening(generation: captureGeneration, keyboardJobID: keyboardJobID))
+        astraStatus = astra.recordingStatus(eligible: startedWithAstra)
         copied = false
         if keyboardJobID != nil {
             publishKeyboardSnapshot()
@@ -694,6 +701,19 @@ final class DictationController {
                 }
 
                 let startedAt = now()
+                let stream = startedWithAstra ? astra.startStream(
+                    file: captureURL,
+                    allowed: { [weak self] in self?.jobGeneration == captureGeneration },
+                    confirmed: { [weak self] readAt in
+                        guard let keyboardJobID else { return true }
+                        return self?.keyboardBridge.confirmedStream(jobID: keyboardJobID, after: readAt) == true
+                    },
+                    status: { [weak self] status in
+                        guard let self, self.jobGeneration == captureGeneration else { return }
+                        self.astraStatus = status
+                        self.publishKeyboardSnapshot()
+                    }
+                ) : nil
                 let session = ActiveCaptureSession(
                     generation: captureGeneration,
                     capture: activeAudio,
@@ -702,6 +722,7 @@ final class DictationController {
                     preferences: preferences,
                     usesCleanup: usesCleanup,
                     allowsAstra: startedWithAstra,
+                    stream: stream,
                     engine: activeEngine,
                     sharesHeard: sharesHeard,
                     copyToPasteboard: copyToPasteboard,
@@ -746,6 +767,7 @@ final class DictationController {
 
         stopMetering()
         let finalDuration = max(recordingDuration, session.capture.currentTime)
+        session.stream?.freeze()
         session.capture.stop()
         audioLevel = 0
         loudnessDB = -120
@@ -755,6 +777,7 @@ final class DictationController {
         let keyboardJobID = session.keyboardJobID
 
         guard finalDuration >= Self.minCaptureDuration else {
+            session.stream?.cancel()
             try? fileManager.removeItem(at: captureURL)
             recordingDuration = 0
             setKeyboardMessage(nil)
@@ -794,6 +817,12 @@ final class DictationController {
             do {
                 let remote = try await astra.transcript(
                     file: captureURL, seconds: finalDuration, verbatim: session.preferences.style == .verbatim,
+                    stream: session.stream,
+                    status: { status in
+                        guard let self, self.jobGeneration == captureGeneration, self.astraStatus != nil else { return }
+                        self.astraStatus = status
+                        self.publishKeyboardSnapshot()
+                    },
                     allowed: { session.allowsAstra && allowsAstra && self?.jobGeneration == captureGeneration }
                 )
                 let rawText: String
@@ -835,6 +864,7 @@ final class DictationController {
                 let formatted = stages.formatted
                 self.recordingDuration = 0
                 self.transcript = formatted
+                self.transcriptStatus = self.astraStatus
                 if keyboardJobID == nil && !formatted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     self.keyboardBridge.recordSuccessfulDictation()
                     if ClipboardHistorySettings().isEnabled {
@@ -874,7 +904,8 @@ final class DictationController {
                         heard: session.sharesHeard && translated == nil ? stages.heard : nil,
                         stages: dictationStages,
                         translationFailure: stages.translationFailure,
-                        expiresAt: self.now() + Self.resultDeliveryTTL
+                        expiresAt: self.now() + Self.resultDeliveryTTL,
+                        astraStatus: self.astraStatus
                     )
                     self.setKeyboardMessage(nil)
                 }
@@ -976,6 +1007,10 @@ final class DictationController {
                 self.loudnessDB = db
                 self.audioLevel = max(0, min(1, (db + 48) / 48))
                 self.recordingDuration = session.capture.currentTime
+                if self.recordingDuration > 30, self.astraStatus?.canUpload == true {
+                    session.stream?.cancel()
+                    self.astraStatus = .tooLong
+                }
                 self.publishKeyboardSnapshot(minInterval: 0.10)
 
                 if self.recordingDuration >= Self.maxCaptureDuration - 0.25 {
@@ -1165,6 +1200,8 @@ final class DictationController {
                 stages: keyboardResult?.stages,
                 translationFailure: keyboardResult?.translationFailure,
                 messageAt: displayedMessage?.at,
+                activeAstraStatus: astraStatus,
+                resultAstraStatus: keyboardResult?.astraStatus,
                 appDucksOtherAudio: audio.appDucksOtherAudio
             )
         )

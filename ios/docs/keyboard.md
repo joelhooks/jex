@@ -33,6 +33,21 @@ still nothing opens Hex unless Open Hex is tapped. Without Full Access a hold on
 shows the Full Access hint instead of the menu, so the row isn't offered there. The dictation
 bar has no such menu: its styles and languages are trays of chips.
 
+## Where dictation ran
+
+With [Astra dictation](dictation.md#astra-dictation) on, tap the mic yourself
+in a normal text field. **Astra on stop** means the recording is eligible.
+**Streaming** means Jex started uploading to your private relay. Any words
+you see while speaking come from the iPhone. For a preview on supported
+in-keyboard recordings, choose **Settings › Dictation › Live words › In bar**.
+
+After insertion the dictation bar shows the result for four seconds. The full
+keyboard puts it next to **Undo dictation** for the same interval. **Astra**
+means the remote transcript was used. **On-device** means Jex chose local
+recognition, including for auto-start. **Local fallback** means the remote
+attempt failed. Recordings over 30 seconds also finish locally. The app shows
+the route with the transcript. No typing logs are needed for any of these labels.
+
 ## Auto-start
 
 Settings › Keyboard › Auto-start (`FullKeyboardSettings.dictationBarAutoStart`)

@@ -6,6 +6,7 @@ import UIKit
 @MainActor
 struct AstraDictation {
     static let key = "experiments.astraDictation"
+    static let streamKey = "experiments.astraStream"
     static let endpoint: URL? = {
         guard let url = Bundle.main.url(forResource: "JexDictationRelay", withExtension: "plist"),
               let data = try? Data(contentsOf: url),
@@ -32,10 +33,32 @@ struct AstraDictation {
 
     var isEnabled: Bool {
         get { relay != nil && defaults?.bool(forKey: Self.key) == true }
-        nonmutating set { defaults?.set(newValue && relay != nil, forKey: Self.key) }
+        nonmutating set {
+            defaults?.set(newValue && relay != nil, forKey: Self.key)
+            if !newValue { defaults?.removeObject(forKey: Self.streamKey) }
+        }
+    }
+
+    var streamsAudio: Bool {
+        get { isEnabled && defaults?.bool(forKey: Self.streamKey) == true }
+        nonmutating set { defaults?.set(newValue && isEnabled, forKey: Self.streamKey) }
+    }
+
+    func startStream(file: URL, allowed: @escaping () -> Bool,
+                     confirmed: @escaping (TimeInterval) -> Bool = { _ in true },
+                     status: @escaping (AstraStatus) -> Void) -> AstraStream? {
+        guard let relay, streamsAudio, maySend, allowed() else { return nil }
+        let stream = AstraStream(file: file, url: relay, send: transport)
+        stream.start(allowed: { streamsAudio && maySend && allowed() }, confirmed: confirmed, status: status)
+        return stream
     }
 
     var maySend: Bool { isEnabled && !KeyboardIncognito.isOn(in: defaults) }
+
+    func recordingStatus(eligible: Bool) -> AstraStatus? {
+        guard isEnabled else { return nil }
+        return eligible ? .afterStop : .onDevice
+    }
 
     static func permitsField(fullAccess: Bool, secure: Bool?, content: UITextContentType?,
                              keyboard: UIKeyboardType?) -> Bool {
@@ -46,40 +69,64 @@ struct AstraDictation {
     }
 
     /// Verify the TLS route and this phone's identity after confirmation, without audio.
-    func ready() async -> Bool {
+    func ready(streaming: Bool = false) async -> Bool {
         guard let relay, defaults != nil, !Task.isCancelled else { return false }
         var request = URLRequest(url: relay)
         request.httpMethod = "GET"
+        if streaming { request.setValue(AstraUpload.version, forHTTPHeaderField: "X-Jex-Stream") }
         request.timeoutInterval = 5
         guard let data = try? await transport(request), !Task.isCancelled,
               let result = try? JSONDecoder().decode([String: Bool].self, from: data)
         else { return false }
-        return result["ready"] == true
+        return result["ready"] == true && (!streaming || result["streaming"] == true)
     }
 
     /// A nil result uses the existing on-device path. Cancellation must end the whole job.
-    func transcript(file: URL, seconds: Double, verbatim: Bool, allowed: () -> Bool) async throws -> String? {
+    func transcript(file: URL, seconds: Double, verbatim: Bool, stream: AstraStream? = nil,
+                    status: (AstraStatus) -> Void = { _ in }, allowed: () -> Bool) async throws -> String? {
+        stream?.freeze()
+        defer { stream?.cancel() }
         try Task.checkCancellation()
-        guard let relay, maySend, allowed(), (0.30...30).contains(seconds) else { return nil }
+        func permitted() -> Bool {
+            maySend && (stream == nil || streamsAudio) && allowed()
+        }
+        guard let relay, permitted(), (0.30...30).contains(seconds) else {
+            status(seconds > 30 ? .tooLong : .onDevice)
+            return nil
+        }
+        if let cause = stream?.failure {
+            status(cause)
+            return nil
+        }
         do {
-            guard let pcm = try await Self.samples(file) else { return nil }
+            guard let pcm = try await Self.samples(file) else { status(.onDevice); return nil }
             try Task.checkCancellation()
-            guard maySend, allowed() else { return nil }
-            var request = URLRequest(url: relay)
-            request.httpMethod = "POST"
-            request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-            request.setValue(verbatim ? "verbatim" : "plain", forHTTPHeaderField: "X-Jex-Style")
-            request.httpBody = pcm
-            let response = try await transport(request)
+            guard permitted() else { status(.onDevice); return nil }
+            status(.astra)
+            let response: Data
+            if let upload = stream?.upload {
+                response = try await upload.finish(pcm: pcm, verbatim: verbatim, allowed: permitted)
+            } else {
+                // A short capture may finish before any samples were flushed to disk.
+                var request = URLRequest(url: relay)
+                request.httpMethod = "POST"
+                request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+                request.setValue(verbatim ? "verbatim" : "plain", forHTTPHeaderField: "X-Jex-Style")
+                request.httpBody = pcm
+                response = try await transport(request)
+            }
             try Task.checkCancellation()
-            guard maySend, allowed(), response.count <= 16_384 else { return nil }
+            guard permitted() else { status(.onDevice); return nil }
+            guard response.count <= 16_384 else { throw URLError(.dataLengthExceedsMaximum) }
             let text = try JSONDecoder().decode(Transcript.self, from: response).text
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            return text.isEmpty ? nil : text
+            guard !text.isEmpty else { throw URLError(.badServerResponse) }
+            return text
         } catch is CancellationError {
             throw CancellationError()
         } catch {
             try Task.checkCancellation()
+            status(.unavailable)
             return nil
         }
     }
@@ -101,7 +148,7 @@ struct AstraDictation {
     nonisolated private static func send(_ request: URLRequest) async throws -> Data {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 10
-        config.timeoutIntervalForResource = 12
+        config.timeoutIntervalForResource = request.httpBodyStream == nil ? 12 : 47
         config.urlCache = nil
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil

@@ -6,6 +6,7 @@ These principles guide every feature, upstream merge, and tuning decision in Jex
 
 - Audio stays on the iPhone by default. Jex removes its capture after transcription, cancellation, or failure.
 - [Astra dictation](ios/relay/README.md) requires a configured relay and a separate opt-in. Explain where audio goes and what the proxy may retain. Keep Incognito, protected fields and automatic starts local. Never send typing context with audio.
+- Uploading during capture requires a second opt-in. Show when it starts and which engine supplied the result. Discard incomplete recordings at the relay before inference.
 - No cloud typing telemetry, no third-party analytics, no remote suggestion servers.
 - Incognito mode learns nothing and persists nothing while enabled.
 

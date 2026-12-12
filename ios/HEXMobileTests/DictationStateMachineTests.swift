@@ -143,21 +143,79 @@ final class DictationStateMachineTests: XCTestCase {
         }
 
         controller.performPrimaryAction()
+        XCTAssertEqual(controller.astraStatus, .afterStop)
         try await finishSample()
         XCTAssertTrue(controller.transcript.lowercased().contains("lighthouse"))
+        XCTAssertEqual(controller.transcriptStatus, .astra)
         controller.performPrimaryAction()
         try await finishSample()
         XCTAssertTrue(controller.transcript.lowercased().contains("verified"))
         XCTAssertEqual(requests, 2)
+        XCTAssertEqual(controller.transcriptStatus, .unavailable)
         for (start, stop) in [(true, false), (false, true), (true, true)] {
             let job = UUID().uuidString
             bridge.send(.start, jobID: job, allowsAstra: start)
             controller.processPendingKeyboardCommandForTesting()
             try await finishSample(job: job, permit: stop)
             XCTAssertTrue(controller.transcript.lowercased().contains(start && stop ? "lighthouse" : "verified"))
+            XCTAssertEqual(bridge.snapshot().resultAstraStatus, start && stop ? .astra : .onDevice)
         }
         XCTAssertEqual(requests, 3)
         controller.endWarmSession()
+    }
+
+    func testAstraWarmStreamRequiresFreshKeyboardPermissionAndStopsAtLimit() async throws {
+        let audio = StateTestAudioManager()
+        let local = StateTestTranscriber()
+        let bridge = KeyboardBridge(defaults: defaults)
+        var lab = AstraDictation(defaults: defaults, relay: URL(string: "https://relay.example.ts.net/v1/dictate"))
+        lab.isEnabled = true
+        lab.streamsAudio = true
+        var calls = 0
+        var cancelled = false
+        lab.transport = { request in
+            calls += 1
+            XCTAssertNotNil(request.httpBodyStream)
+            defer { cancelled = Task.isCancelled }
+            try await Task.sleep(for: .seconds(5))
+            return Data(#"{"text":"late"}"#.utf8)
+        }
+        let controller = DictationController(
+            audio: audio, keyboardBridge: bridge, astra: lab, transcriber: local,
+            transcriberFactory: { local }, autoPrepareOnInit: false
+        )
+        defer { controller.endWarmSession() }
+        controller.prepareModel()
+        for _ in 0..<80 where controller.phase != .ready { try await settle() }
+        let job = UUID().uuidString
+        bridge.send(.start, jobID: job, allowsAstra: true)
+        controller.processPendingKeyboardCommandForTesting()
+        for _ in 0..<80 where controller.phase != .recording { try await settle() }
+        let capture = try XCTUnwrap(audio.createdCaptures.last)
+        let writer = try KeyboardPCMFile(url: capture.url, inputSampleRate: 16_000)
+        writer.append(Data(repeating: 17, count: 16_000))
+        bridge.confirmStream(jobID: "other", at: Date().timeIntervalSince1970)
+        try await Task.sleep(for: .milliseconds(350))
+        XCTAssertEqual(calls, 0)
+        XCTAssertEqual(bridge.snapshot().activeAstraStatus, .afterStop)
+        for _ in 0..<40 where calls == 0 {
+            bridge.confirmStream(jobID: job, at: Date().timeIntervalSince1970)
+            try await settle()
+        }
+        XCTAssertEqual(calls, 1)
+        XCTAssertEqual(bridge.snapshot().activeAstraStatus, .streaming)
+        capture.currentTime = 30.1
+        for _ in 0..<80 where !cancelled { try await settle() }
+        XCTAssertTrue(cancelled)
+        XCTAssertEqual(controller.astraStatus, .tooLong)
+        try writer.finish()
+        bridge.send(.stop, jobID: job, allowsAstra: true)
+        controller.processPendingKeyboardCommandForTesting()
+        for _ in 0..<80 where controller.phase != .ready { try await settle() }
+        XCTAssertTrue(controller.transcript.lowercased().contains("verified"))
+        XCTAssertEqual(bridge.snapshot().resultAstraStatus, .tooLong)
+        XCTAssertNil(controller.astraStatus)
+        XCTAssertEqual(calls, 1)
     }
 
     // MARK: - DictationController.KeepaliveBackoff

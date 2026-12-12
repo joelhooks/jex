@@ -812,6 +812,10 @@ struct KeyboardSurfaceView: View {
             HStack(spacing: 6) {
                 HexStatusDot(color: HexTheme.danger, size: 6.5)
                 KeyboardRecordingClockText(clock: model.clock, color: p.textBase)
+                if let status = model.activeAstraStatus {
+                    Text(status.shortLabel).font(.caption.weight(.medium))
+                        .foregroundStyle(p.textMuted).lineLimit(1).minimumScaleFactor(0.7)
+                }
             }
             .hexTrayReveal(slot == .recording, reduceMotion: reduceMotion, offsetY: 2)
 

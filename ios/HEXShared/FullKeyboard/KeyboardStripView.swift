@@ -88,6 +88,7 @@ final class KeyboardStripView: UIView {
     private let slotButtons: [SlotButton] = [SlotButton(), SlotButton(), SlotButton()]
     private var currentSuggestions: [KeyboardSuggestion] = []
     private var showsUndo = false
+    private var astraResult: AstraStatus?
     private var statusText: String?
     private var clipboard: KeyboardClipboardOffer?
     private var showsClipboardHistory = false
@@ -261,15 +262,27 @@ final class KeyboardStripView: UIView {
         clipboard: KeyboardClipboardOffer? = nil,
         fullAccessHint: Bool = false,
         notice: KeyboardStripNotice? = nil,
-        showsClipboardHistory: Bool = false
+        showsClipboardHistory: Bool = false,
+        astraResult: AstraStatus? = nil
     ) {
         let changed = suggestions != currentSuggestions || showsUndo != self.showsUndo
             || statusText != self.statusText || clipboard != self.clipboard
             || fullAccessHint != showsFullAccessHint || notice != self.notice
-            || showsClipboardHistory != self.showsClipboardHistory
+            || showsClipboardHistory != self.showsClipboardHistory || astraResult != self.astraResult
         guard changed else { return }
         currentSuggestions = suggestions
         self.showsUndo = showsUndo
+        if self.astraResult != astraResult {
+            self.astraResult = astraResult
+            var chip = undoChip.configuration
+            let undo = String(localized: "Undo dictation")
+            chip?.title = astraResult.map { "\(undo) · \($0.shortLabel)" } ?? undo
+            chip?.titleLineBreakMode = .byTruncatingTail
+            undoChip.configuration = chip
+            undoChip.titleLabel?.adjustsFontSizeToFitWidth = astraResult != nil
+            undoChip.titleLabel?.minimumScaleFactor = 0.75
+            undoChip.accessibilityValue = astraResult?.label
+        }
         self.statusText = statusText
         self.clipboard = clipboard
         self.showsClipboardHistory = showsClipboardHistory
@@ -488,7 +501,8 @@ final class KeyboardStripView: UIView {
         let chipH = min(34, max(18, min(bounds.height - 2 * pillInset, chipHeight ?? .infinity)))
         // On the keyboard's middle, as Paste and Next keyboard, kept inside the strip.
         let midX = barMidX ?? bounds.width / 2
-        let chipSize = undoChip.sizeThatFits(CGSize(width: bounds.width, height: chipH))
+        var chipSize = undoChip.sizeThatFits(CGSize(width: bounds.width, height: chipH))
+        if astraResult != nil { chipSize.width = min(bounds.width, chipSize.width) }
         place(undoChip, CGRect(
             x: max(0, min(bounds.width - chipSize.width, midX - chipSize.width / 2)),
             y: max(0, midY - chipH / 2),

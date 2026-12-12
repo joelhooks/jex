@@ -1,0 +1,148 @@
+import Foundation
+
+/// The app recorder and the keyboard's resampler both write mono PCM16 WAV files.
+/// Follow only complete samples. The recorder owns the file, including cleanup.
+/// No disk reads or network waits on the audio capture queue.
+actor AstraPCMReader {
+    private let url: URL
+    private var audioOffset: Int?
+    private var file: FileHandle?
+
+    init(_ url: URL) { self.url = url }
+
+    /// AVAudioRecorder may add chunks before the audio or leave the size at zero
+    /// until stop. Never treat a format, padding, or metadata chunk as samples.
+    static func dataOffset(in header: Data) -> Int? {
+        func number(_ offset: Int, _ count: Int) -> Int {
+            (0..<count).reduce(0) { $0 | (Int(header[offset + $1]) << (8 * $1)) }
+        }
+        guard header.count >= 12, header.prefix(4).elementsEqual("RIFF".utf8),
+              header[8..<12].elementsEqual("WAVE".utf8) else { return nil }
+        var offset = 12
+        var validFormat = false
+        while offset + 8 <= header.count {
+            let tag = header[offset..<(offset + 4)]
+            let length = number(offset + 4, 4)
+            offset += 8
+            if tag.elementsEqual("data".utf8) { return validFormat ? offset : nil }
+            guard length <= header.count - offset else { return nil }
+            if tag.elementsEqual("fmt ".utf8) {
+                guard length >= 16, number(offset, 2) == 1, number(offset + 2, 2) == 1,
+                      number(offset + 4, 4) == 16_000, number(offset + 12, 2) == 2,
+                      number(offset + 14, 2) == 16 else { return nil }
+                validFormat = true
+            }
+            offset += length + length % 2
+        }
+        return nil
+    }
+
+    func samples(after sent: Int) throws -> Data {
+        if file == nil { file = try? FileHandle(forReadingFrom: url) }
+        guard let file else { return Data() }
+        if audioOffset == nil {
+            try file.seek(toOffset: 0)
+            if let header = try file.read(upToCount: 4096) {
+                audioOffset = Self.dataOffset(in: header)
+            }
+        }
+        guard let audioOffset else { return Data() }
+        try file.seek(toOffset: UInt64(audioOffset + sent))
+        var result = try file.read(upToCount: 32_768) ?? Data()
+        if !result.count.isMultiple(of: 2) { result.removeLast() }
+        return result
+    }
+}
+
+@MainActor
+final class AstraStream {
+    private let reader: AstraPCMReader
+    private let url: URL
+    private let send: @MainActor (URLRequest) async throws -> Data
+    private var polling: Task<Void, Never>?
+    private(set) var upload: AstraUpload?
+    private(set) var failure: AstraStatus?
+    private var stopped = false
+    private var isSending = false
+
+    init(file: URL, url: URL, send: @escaping @MainActor (URLRequest) async throws -> Data) {
+        reader = AstraPCMReader(file)
+        self.url = url
+        self.send = send
+    }
+
+    deinit {
+        polling?.cancel()
+        let pending = upload
+        Task { @MainActor in pending?.cancel() }
+    }
+
+    /// For warm dictation the extension must have seen the same eligible field
+    /// *after* the chunk was captured. Missing permission never advances the stream.
+    func start(allowed: @escaping () -> Bool, confirmed: @escaping (TimeInterval) -> Bool,
+               status: @escaping (AstraStatus) -> Void) {
+        guard polling == nil, !stopped else { return }
+        polling = Task { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: .milliseconds(160))
+                    guard let self, !self.stopped else { return }
+                    guard allowed() else { return self.abort(.onDevice, status) }
+                    let sent = self.upload?.written ?? 0
+                    let bytes = try await self.reader.samples(after: sent)
+                    guard !Task.isCancelled, !self.stopped else { return }
+                    guard sent + bytes.count <= AstraUpload.maximumBytes else { return self.abort(.tooLong, status) }
+                    guard !bytes.isEmpty, sent > 0 || bytes.count >= AstraUpload.minimumBytes else { continue }
+                    let readAt = Date().timeIntervalSince1970
+                    while !confirmed(readAt) {
+                        guard allowed(), Date().timeIntervalSince1970 - readAt < 1.5 else {
+                            return self.abort(.onDevice, status)
+                        }
+                        try await Task.sleep(for: .milliseconds(60))
+                    }
+                    guard !Task.isCancelled, !self.stopped else { return }
+                    guard allowed() else { return self.abort(.onDevice, status) }
+                    if self.upload == nil {
+                        let send = self.send
+                        self.upload = AstraUpload(url: self.url) { [weak self] request in
+                            // A relay can reject a request while we're still recording.
+                            // Stop reading the WAV immediately, even if the pipe has room.
+                            defer {
+                                if let self, !self.stopped { self.abort(.unavailable, status) }
+                            }
+                            return try await send(request)
+                        }
+                    }
+                    guard let upload = self.upload else { return self.abort(.unavailable, status) }
+                    try upload.append(bytes)
+                    if !self.isSending, upload.written > 0 {
+                        self.isSending = true
+                        status(.streaming)
+                    }
+                } catch {
+                    if !Task.isCancelled { self?.abort(.unavailable, status) }
+                    return
+                }
+            }
+        }
+    }
+
+    /// Freeze the byte offset before closing the WAV. The finalized file fills
+    /// the remaining tail, including any resampler and recorder buffers.
+    func freeze() {
+        stopped = true
+        polling?.cancel()
+        polling = nil
+    }
+
+    func cancel() {
+        freeze()
+        upload?.cancel()
+    }
+
+    private func abort(_ cause: AstraStatus, _ status: (AstraStatus) -> Void) {
+        failure = cause
+        cancel()
+        status(cause)
+    }
+}

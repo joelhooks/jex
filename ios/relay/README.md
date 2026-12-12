@@ -7,14 +7,23 @@ with a shared App Group. You can skip the Gboard model entirely.
 
 ## What happens to a recording
 
-1. Jex captures audio on the phone. Local speech recognition handles live
-   previews. Only a short recording you manually start and stop is eligible.
-2. With the Lab on, Jex sends the finished samples and a style choice over
-   HTTPS on Tailscale. The [relay](relay.mjs) checks the phone's Tailscale
-   StableID and owner login, then wraps the samples in a WAV in memory.
-3. The relay calls your CLIProxyAPI Responses endpoint with audio input.
+1. Jex captures audio on the phone. By default it recognizes speech locally.
+   When you enable Astra, short recordings you start manually can use the
+   [relay](relay.mjs). The relay checks the phone’s Tailscale StableID and
+   owner login on every request.
+2. With **Astra dictation** on, Jex sends the finished samples and style
+   over HTTPS on Tailscale after you stop. **Stream while speaking** is a
+   separate opt-in that sends samples to the relay during capture. This
+   lets the connection open and most of the upload finish while you talk.
+   The relay can receive up to 30 seconds even if you cancel or keep talking
+   past the limit. It drops incomplete uploads without calling the model.
+3. When you stop, the relay checks the complete recording, wraps the samples
+   in a WAV in memory and calls your CLIProxyAPI Responses endpoint once.
    My setup uses OpenAI’s GPT-6.3 Astra. **Audio leaves your network.**
-   The relay requests `store: false`. Your proxy may keep recordings or
+   It requests `service_tier: "priority"` and low reasoning effort.
+   The provider decides which tier actually runs. Inference begins after
+   stop and returns a single transcript. The relay requests `store: false`.
+   Your proxy may keep recordings or
    transcripts in logs, temporary files, backups or quoted error messages.
    Check retention on your own proxy and with your provider.
 4. Jex applies the usual local formatting and corrections. Plain mode uses
@@ -23,9 +32,16 @@ with a shared App Group. You can skip the Gboard model entirely.
    its local speech engine. A failed request can still have sent audio.
 
 The keyboard requires Full Access and the same identified field at start
-and stop. Incognito, sensitive fields, automatic starts, cold handoffs,
-shortcuts, recovery and recordings over 30 seconds use local recognition.
-Jex sends no keyboard context, vocabulary or partial audio to this relay.
+and stop. During a warm session, the keyboard confirms the job and field
+after each batch of samples is read in the app. A missing confirmation
+stops the upload. Incognito, sensitive fields, automatic starts, cold
+handoffs, shortcuts, recovery and recordings over 30 seconds use local
+recognition. Jex sends no keyboard context, vocabulary or partial text.
+
+On iOS 26 and later, **Settings → Dictation → Live words → In bar** can
+show a local preview when the keyboard records with a supported language
+model installed. The preview comes from the phone. The final transcript
+can differ.
 
 ## 1. Check the model route
 
@@ -51,6 +67,15 @@ op read 'op://Personal/Jex/proxy-client' | /tmp/check-astra-audio https://proxy.
 The live test checks that every synthesized word comes back in order.
 For other audio models, check their request schema and returned model ID.
 The exact audio envelope is in `transcribe()` in [relay.mjs](relay.mjs).
+
+To check the phone’s upload protocol on a Mac before configuring a proxy,
+run `node ios/relay/check-stream.mjs` with Node 24 and Xcode installed.
+This compiles the same [Swift uploader](../HEXShared/AstraUpload.swift)
+used by the app and talks to the relay handler on localhost. The client
+waits for the receiver to acknowledge six synthetic blocks individually
+before it can send the final bytes. The test checks sample order, style
+and a single call to a test transcriber. It uses no microphone, credentials,
+Tailscale or external services.
 
 ## 2. Set up the relay
 
@@ -139,15 +164,58 @@ hidden if the file is missing or the endpoint is invalid.
 1. Keep Tailscale connected. Turn on **Settings → Labs → Dictation →
    Astra dictation** in Jex and confirm. The switch stays off if the
    phone cannot complete a fresh readiness check.
-2. Dictate a short test phrase and tap Done. Check usage for
-   `X-Cliproxy-Agent: name=jex/dictation,row=dictation,role=relay`. Try Verbatim with a pause.
-3. Disconnect Tailscale and repeat. You should still get local text.
-   Turn off the Lab to keep future dictations on-device. Removing the
-   plist and regenerating the project hides it in your next build.
+2. Manually start a short recording in a normal text field. Expect
+   **Astra on stop**. Tap Done. Look for **Astra** beside **Undo dictation**
+   or in the dictation bar for four seconds. The app also shows the engine
+   with its transcript. Try Verbatim with a pause. Usage carries
+   `X-Cliproxy-Agent: name=jex/dictation,row=dictation,role=relay`.
+3. Turn on **Stream while speaking** below Astra in Labs and confirm. Jex
+   checks that the relay supports streaming. Older relays still support
+   dictating after stop. With an updated relay, speak for several seconds
+   and watch for **Streaming**. Try cancelling mid-recording and check
+   that no model call was made.
+4. Enable Incognito and expect **On-device**. Turn Incognito off,
+   disconnect Tailscale and repeat. **Local fallback** means the phone
+   recovered from a failed request. Turn off Astra to clear both choices
+   and keep future dictations local. Removing the plist and regenerating
+   the project hides both switches in your next build.
 
-The wire format is a POST to `/v1/dictate` with Content-Length,
-`application/octet-stream`, `X-Jex-Style: plain` or `verbatim`, and 16 kHz
-mono PCM16 little-endian audio (9,600–960,000 bytes). The response is
-`{"text":"…"}`. The relay allows one outstanding request and six starts
-per rolling minute, with a 10-second deadline and no retry. The
-[iOS client](../HEXShared/AstraDictation.swift) caps the request at 12 seconds.
+## 4. Implement another client
+
+The relay listens on `/v1/dictate`. Both upload modes send
+`Content-Type: application/octet-stream` over HTTPS. The audio is 16 kHz
+mono signed PCM16, little-endian, with no WAV header. Send 9,600 to
+960,000 audio bytes in whole samples (0.3 to 30 seconds). A successful
+response is HTTP 200 with `{"text":"…"}`. Treat other responses as a
+local fallback. The reference server accepts only its configured phones.
+Building another client doesn't give it access to that server.
+
+**After stop** send a POST with `Content-Length`, `X-Jex-Style: plain` or
+`X-Jex-Style: verbatim`, and the entire audio body. The relay gives this
+request 10 seconds in total. The [iOS client](../HEXShared/AstraDictation.swift)
+caps it at 12 seconds.
+
+**While recording** first check the relay with an empty GET carrying
+`X-Jex-Stream: pcm16-v1`. Expect `{"ready":true,"streaming":true}`.
+A response with only `ready` means the original mode is available.
+The app checks once when enabling the switch. No polling is needed.
+
+1. Start one HTTP/1.1 chunked POST with `X-Jex-Stream: pcm16-v1`.
+   Omit `Content-Length` and `X-Jex-Style`. Send samples as they become
+   available. HTTP chunk boundaries can fall anywhere.
+2. On a deliberate stop, finish the local file and send any remaining
+   samples. Append **one byte** for the final style (0 for plain or 1 for
+   verbatim), then **32 raw bytes** of SHA-256 over the finalized PCM
+   and that style byte. End the body. The digest lets the relay check
+   that it received the same recording the phone finalized.
+3. To cancel before stop, close the upload without the trailer. The
+   relay discards the samples. After the complete trailer and body have
+   arrived, the recording may already have gone to the provider.
+
+The relay buffers up to 960,000 audio bytes and 33 trailer bytes in memory.
+It cuts off a stalled upload after five idle seconds or 35 seconds total,
+then allows 10 seconds for inference. The phone caps the streaming request
+at 47 seconds. Both modes share one slot and six starts per rolling minute,
+including cancelled uploads. Jex never retries a failed upload. For a very
+short clip that finishes before any upload has started, Jex can still send
+one whole recording after stop.

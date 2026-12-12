@@ -20,6 +20,8 @@ final class KeyboardLocalDictation {
         var interrupted = false
         var startedWithAstra = false
         var stoppedWithAstra = false
+        var stream: AstraStream?
+        var astraStatus: AstraStatus?
         /// The finished recording's file name and length, once it stopped.
         var recording: (fileName: String, seconds: TimeInterval)?
         /// Where the recording stopped when the keyboard closed during it.
@@ -196,6 +198,7 @@ final class KeyboardLocalDictation {
             Self.releaseGeneration &+= 1
             Self.warmDucking.end()
         }
+        if session.job !== next.job { session.job?.stream?.cancel() }
         session = next
         if next.isHoldingAudioSession {
             Self.activeAudioHolders.insert(ownerID)
@@ -315,7 +318,14 @@ final class KeyboardLocalDictation {
             setSession(.idle)
             return nil
         }
-        return phase.snapshot(now: now, loudnessDB: session.loudness)
+        var snap = phase.snapshot(now: now, loudnessDB: session.loudness)
+        if let start = snap?.recordingStartedAt, now - start > 30, let job = session.job,
+           job.astraStatus?.canUpload == true {
+            job.stream?.cancel()
+            job.astraStatus = .tooLong
+        }
+        if phase.isActive { snap?.activeAstraStatus = session.job?.astraStatus }
+        return snap
     }
 
     func markDelivered(resultID: String) {
@@ -588,6 +598,7 @@ final class KeyboardLocalDictation {
         )
         let job = Job(id: jobID, document: currentDocument(), preferences: preferences)
         job.startedWithAstra = !armed && allowsAstra() && job.document != nil
+        job.astraStatus = AstraDictation().recordingStatus(eligible: job.startedWithAstra)
         let timeline = CaptureTimeline(
             pressedAt: min(pressedAt ?? requestedTime, requestedTime),
             requestedAt: requestedTime
@@ -730,6 +741,14 @@ final class KeyboardLocalDictation {
         }
     }
 
+    private func streamAudio(for job: Job, url: URL) {
+        job.stream = AstraDictation().startStream(file: url, allowed: { [weak self, weak job] in
+            guard let self, let job, self.session.job === job, !job.interrupted,
+                  job.document == self.currentDocument() else { return false }
+            return self.allowsAstra()
+        }, status: { [weak job] in job?.astraStatus = $0 })
+    }
+
     private func handle(_ event: KeyboardWebCapture.Event, jobID: String, requestedAt: Date) {
         let log = KeyboardProbeLog.shared
         switch event {
@@ -746,6 +765,7 @@ final class KeyboardLocalDictation {
                 do {
                     let url = FileManager.default.temporaryDirectory.appendingPathComponent("keyboard-\(jobID).wav")
                     let pcmFile = try KeyboardPCMFile(url: url, inputSampleRate: sampleRate)
+                    if state.job.startedWithAstra { streamAudio(for: state.job, url: url) }
                     let live = KeyboardLiveDictation.start(sampleRate: sampleRate, text: liveText)
                     state.resources = .awaitingFirstAudio(
                         sink: AudioSink(pcmFile: pcmFile, live: live),
@@ -910,6 +930,12 @@ final class KeyboardLocalDictation {
     /// length (`KeyboardParakeetBudget.longestAudio`). Every chunk the page sends lands in
     /// exactly one dictation's file, so none is lost or transcribed twice.
     private func startAfresh(sink: inout AudioSink, startedAt: TimeInterval) -> TimeInterval? {
+        if let job = session.job, let stream = job.stream {
+            stream.cancel()
+            job.stream = nil
+            job.startedWithAstra = false
+            job.astraStatus = .onDevice
+        }
         let old = sink.pcmFile
         let frames = old.close()
         try? FileManager.default.removeItem(at: old.url)
@@ -1105,6 +1131,7 @@ final class KeyboardLocalDictation {
         endCaptureOwnership()
         releaseAudioSession()
         let job = state.job
+        job.stream?.freeze()
         let file = sink.pcmFile
         let seconds = Date().timeIntervalSince1970 - startedAt
         let frames: AVAudioFramePosition
@@ -1156,6 +1183,7 @@ final class KeyboardLocalDictation {
             do {
                 let remote = try await AstraDictation().transcript(
                     file: url, seconds: seconds, verbatim: preferences.style == .verbatim,
+                    stream: job.stream, status: { if job.astraStatus != nil { job.astraStatus = $0 } },
                     allowed: {
                         guard let self, job.stoppedWithAstra, !job.interrupted, self.session.job === job,
                               self.currentDocument() == job.document else { return false }
@@ -1216,7 +1244,8 @@ final class KeyboardLocalDictation {
                         transcript: text,
                         heard: learnable,
                         stages: stages,
-                        translationFailure: steps.translationFailure
+                        translationFailure: steps.translationFailure,
+                        astraStatus: job.astraStatus
                     )
                 ))
             } catch {

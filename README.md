@@ -15,6 +15,13 @@ recordings over Tailscale to a relay I run, then through CLIProxyAPI to
 OpenAI. Astra hears the original audio. In Verbatim mode it can mark pauses
 and laughter. If the server is unavailable, Jex uses local speech recognition.
 
+By default the phone waits until I stop to send the recording. I can also
+turn on **Stream while speaking** to upload to my relay during recording.
+That cuts the upload time left at the end. Astra still gets one complete
+clip after I stop. The keyboard shows **Streaming** during upload and
+labels the result so I can tell which engine supplied it. If I cancel
+while speaking, my relay may already have heard part of the recording.
+
 [Set up your own relay and enable the Lab](ios/relay/README.md). The example
 includes the server, tests and systemd unit. You supply your own private
 endpoint, model access and signing. The switch stays hidden until you

@@ -9,6 +9,16 @@ struct PrivacySettingsPage: View {
     @State private var showTypingLogs = false
     @State private var confirmingTypingLogs = SettingsSnapshotFixture.confirmsTypingLogs
 
+    private var astraPrivacy: String {
+        let lab = AstraDictation()
+        if lab.streamsAudio {
+            return String(localized: "Your server receives up to 30 seconds as you speak, even if you cancel. Only finished short recordings go to OpenAI. Your proxy may keep audio or text. Incognito stays on this iPhone.")
+        }
+        return lab.isEnabled
+            ? String(localized: "On in Labs. Short dictations go through your private server to OpenAI. Incognito keeps them on this iPhone.")
+            : String(localized: "Off in Labs. Dictation stays on this iPhone.")
+    }
+
     var body: some View {
         SettingsPageScaffold(title: "Privacy") {
             HStack(spacing: 7) {
@@ -80,9 +90,7 @@ struct PrivacySettingsPage: View {
 
             if AstraDictation.endpoint != nil {
                 SettingsSectionHeader(title: "Astra dictation")
-                Text(AstraDictation().isEnabled
-                     ? String(localized: "On in Labs. Short dictations go through your private server to OpenAI. Incognito keeps them on this iPhone.")
-                     : String(localized: "Off in Labs. Dictation stays on this iPhone."))
+                Text(astraPrivacy)
                     .font(.footnote)
                     .foregroundStyle(HexTheme.textMuted)
                     .fixedSize(horizontal: false, vertical: true)

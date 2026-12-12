@@ -281,6 +281,7 @@ final class HexKeyRecordingPanel: UIView {
 
     let scope: DotScopeHostView
     private let well = UIView()
+    private let routeLabel = UILabel()
     private let cancelButton = PanelKeyButton()
     private let doneButton = PanelKeyButton()
     private let doneSpinner = UIActivityIndicatorView(style: .medium)
@@ -314,6 +315,12 @@ final class HexKeyRecordingPanel: UIView {
         well.layer.cornerCurve = .continuous
         well.clipsToBounds = true
         well.addSubview(scope)
+        routeLabel.font = .systemFont(ofSize: 13, weight: .medium)
+        routeLabel.textAlignment = .center
+        routeLabel.adjustsFontSizeToFitWidth = true
+        routeLabel.minimumScaleFactor = 0.75
+        routeLabel.isHidden = true
+        well.addSubview(routeLabel)
 
         cancelButton.symbol = "xmark"
         cancelButton.accessibilityLabel = "Cancel dictation"
@@ -340,7 +347,13 @@ final class HexKeyRecordingPanel: UIView {
         scope.tearDown()
     }
 
-    func update(phase: DotScopePhase, style _: DictationStyle = .polished) {
+    func update(phase: DotScopePhase, style _: DictationStyle = .polished, status: AstraStatus? = nil) {
+        if routeLabel.text != status?.shortLabel {
+            routeLabel.text = status?.shortLabel
+            routeLabel.accessibilityLabel = status?.label
+            routeLabel.isHidden = status == nil
+            setNeedsLayout()
+        }
         guard phase != currentPhase else { return }
         let wasShowingSpinner = showsSpinner
         let firstUpdate = currentPhase == nil
@@ -437,6 +450,7 @@ final class HexKeyRecordingPanel: UIView {
     }
 
     private func applyPalette() {
+        routeLabel.textColor = palette.keyText
         scope.isDark = palette.isDark
         cancelButton.palette = palette
         doneButton.palette = palette
@@ -484,7 +498,9 @@ final class HexKeyRecordingPanel: UIView {
         let wellLeft = hexOnLeading ? cancelRect.maxX + 6 : innerLeft
         let wellRight = hexOnLeading ? innerRight : cancelRect.minX - 6
         well.frame = CGRect(x: wellLeft, y: rowY, width: max(24, wellRight - wellLeft), height: rowH)
-        scope.frame = well.bounds
+        let labelWidth = routeLabel.isHidden ? 0 : min(well.bounds.width * 0.60, routeLabel.intrinsicContentSize.width + 16)
+        routeLabel.frame = CGRect(x: 0, y: 0, width: labelWidth, height: rowH)
+        scope.frame = CGRect(x: labelWidth, y: 0, width: well.bounds.width - labelWidth, height: rowH)
     }
 
     @objc private func done() { onDone?() }

@@ -41,9 +41,9 @@ private func transcribe(_ wav: Data, base: URL, key: String) async throws -> Str
     request.httpMethod = "POST"
     request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.setValue("jex/audio-proof", forHTTPHeaderField: "X-Cliproxy-Agent")
+    request.setValue("name=jex/audio-proof,row=dictation,role=proof", forHTTPHeaderField: "X-Cliproxy-Agent")
     request.httpBody = try JSONSerialization.data(withJSONObject: [
-        "model": model, "store": false, "reasoning": ["effort": "low"],
+        "model": model, "store": false, "service_tier": "priority", "reasoning": ["effort": "low"],
         "input": [["role": "user", "content": parts]]
     ])
     let config = URLSessionConfiguration.ephemeral

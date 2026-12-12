@@ -1,0 +1,351 @@
+import AVFAudio
+import CryptoKit
+import Foundation
+import UIKit
+import XCTest
+@testable import HEX
+
+@MainActor
+final class AstraStreamTests: XCTestCase {
+    private let url = URL(string: "https://relay.example.ts.net/v1/dictate")!
+    private let suite = UUID().uuidString
+    private var defaults: UserDefaults!
+    private var file: URL!
+    private var lab: AstraDictation!
+    private let first = Data(repeating: 17, count: 16_000)
+    private let second = Data(repeating: 31, count: 8_000)
+
+    override func setUp() async throws {
+        defaults = UserDefaults(suiteName: suite)
+        file = FileManager.default.temporaryDirectory.appendingPathComponent(suite + ".wav")
+        lab = AstraDictation(defaults: defaults, relay: url)
+        lab.isEnabled = true
+        lab.transport = { _ in XCTFail("Unexpected network request"); throw URLError(.badURL) }
+    }
+
+    override func tearDown() async throws {
+        defaults?.removePersistentDomain(forName: suite)
+        try? FileManager.default.removeItem(at: file)
+    }
+
+    private func write(_ pcm: Data) throws {
+        let writer = try KeyboardPCMFile(url: file, inputSampleRate: 16_000)
+        writer.append(pcm)
+        try writer.finish()
+    }
+
+    private func eventually(_ predicate: () -> Bool) async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while !predicate(), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(15))
+        }
+        XCTAssertTrue(predicate())
+    }
+
+    func testStreamingNeedsSeparateConsentAndAnUpgradedRelay() async throws {
+        XCTAssertFalse(lab.streamsAudio)
+        XCTAssertNil(lab.startStream(file: file, allowed: { true }, status: { _ in }))
+        lab.transport = { request in
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertNil(request.httpBodyStream)
+            XCTAssertNil(request.httpBody)
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-Jex-Stream"), "pcm16-v1")
+            return Data(#"{"ready":true}"#.utf8)
+        }
+        let unsupported = await lab.ready(streaming: true)
+        XCTAssertFalse(unsupported)
+        lab.transport = { _ in Data(#"{"ready":true,"streaming":true}"#.utf8) }
+        let supported = await lab.ready(streaming: true)
+        XCTAssertTrue(supported)
+        XCTAssertFalse(lab.streamsAudio)
+        lab.streamsAudio = true
+        XCTAssertTrue(lab.streamsAudio)
+        lab.isEnabled = false
+        lab.isEnabled = true
+        XCTAssertFalse(lab.streamsAudio)
+        lab.streamsAudio = true
+        XCTAssertNil(lab.startStream(file: file, allowed: { false }, status: { _ in }))
+        defaults.set(true, forKey: KeyboardIncognito.key)
+        XCTAssertNil(lab.startStream(file: file, allowed: { true }, status: { _ in }))
+    }
+
+    func testOnlyPCMDataFromGrowingFileAndPaddedHeaders() async throws {
+        let writer = try KeyboardPCMFile(url: file, inputSampleRate: 16_000)
+        writer.append(first)
+        let reader = AstraPCMReader(file)
+        var initial = Data()
+        for _ in 0..<30 {
+            initial = try await reader.samples(after: 0)
+            if !initial.isEmpty { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertFalse(initial.isEmpty)
+        XCTAssertEqual(initial, first.prefix(initial.count))
+        writer.append(second)
+        try writer.finish()
+        let tail = try await reader.samples(after: initial.count)
+        XCTAssertEqual(initial + tail, first + second)
+        let wav = try Data(contentsOf: file)
+        XCTAssertEqual(AstraPCMReader.dataOffset(in: wav), 44)
+        for length in 0..<44 { XCTAssertNil(AstraPCMReader.dataOffset(in: wav.prefix(length))) }
+        var invalid = wav
+        invalid[24] = 1
+        XCTAssertNil(AstraPCMReader.dataOffset(in: invalid))
+        invalid = wav
+        invalid[22] = 2
+        XCTAssertNil(AstraPCMReader.dataOffset(in: invalid))
+        var padded = wav
+        padded.insert(contentsOf: Array("JUNK".utf8) + [3, 0, 0, 0, 11, 22, 33, 0], at: 36)
+        XCTAssertEqual(AstraPCMReader.dataOffset(in: padded), 56)
+        padded[40] = 255
+        XCTAssertNil(AstraPCMReader.dataOffset(in: padded.prefix(56)))
+    }
+
+    func testAppleWriterExposesOnlySamplesBeforeTheFileCloses() async throws {
+        // The app uses Apple's WAV writer, whose padded header is much larger
+        // than the keyboard's 44 bytes. Exercise the live reader on both.
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 16, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsFloatKey: false
+        ]
+        let writer = try AVAudioFile(forWriting: file, settings: settings, commonFormat: .pcmFormatInt16,
+                                     interleaved: false)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: writer.processingFormat, frameCapacity: 3200))
+        buffer.frameLength = buffer.frameCapacity
+        let samples = try XCTUnwrap(buffer.int16ChannelData?[0])
+        let reader = AstraPCMReader(file)
+        var expected = Data()
+        var uploaded = Data()
+        for block in 1...12 {
+            for index in 0..<Int(buffer.frameLength) { samples[index] = Int16(block * 257) }
+            expected.append(Data(repeating: UInt8(block), count: Int(buffer.frameLength) * 2))
+            try writer.write(from: buffer)
+            uploaded.append(try await reader.samples(after: uploaded.count))
+            XCTAssertTrue(expected.starts(with: uploaded))
+        }
+        XCTAssertGreaterThanOrEqual(uploaded.count, AstraUpload.minimumBytes)
+        writer.close()
+        let tail = try await reader.samples(after: uploaded.count)
+        XCTAssertEqual(uploaded + tail, expected)
+    }
+
+    func testWarmPermissionIsBoundToTheJobAndTheCapturedBytes() async throws {
+        let bridge = KeyboardBridge(defaults: defaults)
+        XCTAssertFalse(bridge.confirmedStream(jobID: "a", after: 5))
+        bridge.confirmStream(jobID: "a", at: 5)
+        XCTAssertFalse(bridge.confirmedStream(jobID: "b", after: 4.9))
+        XCTAssertFalse(bridge.confirmedStream(jobID: "a", after: 5.01))
+        XCTAssertFalse(bridge.confirmedStream(jobID: "a", after: 2))
+        XCTAssertTrue(bridge.confirmedStream(jobID: "a", after: 4.9))
+        try write(first)
+        lab.streamsAudio = true
+        var allowed = true
+        var checked = false
+        let stream = try XCTUnwrap(lab.startStream(file: file, allowed: { allowed },
+            confirmed: { _ in checked = true; return false }, status: { _ in }))
+        try await eventually { checked }
+        allowed = false
+        try await eventually { stream.failure == .onDevice }
+        XCTAssertNil(stream.upload)
+    }
+
+    func testUploadStartsBeforeStopAndCommitsFinalSamplesAndStyleOnce() async throws {
+        lab.streamsAudio = true
+        var routes = [AstraStatus]()
+        var calls = 0
+        var received = Data()
+        lab.transport = { request in
+            calls += 1
+            XCTAssertEqual(request.url, self.url)
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertNil(request.value(forHTTPHeaderField: "X-Jex-Style"))
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-Jex-Stream"), "pcm16-v1")
+            let input = try XCTUnwrap(request.httpBodyStream)
+            input.open()
+            defer { input.close() }
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            let deadline = ContinuousClock.now.advanced(by: .seconds(4))
+            while input.streamStatus != .atEnd {
+                try Task.checkCancellation()
+                guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
+                if input.hasBytesAvailable {
+                    let read = input.read(&buffer, maxLength: buffer.count)
+                    if read <= 0 { break }
+                    received.append(contentsOf: buffer.prefix(read))
+                } else {
+                    try await Task.sleep(for: .milliseconds(5))
+                }
+            }
+            return Data(#"{"text":"A lighthouse."}"#.utf8)
+        }
+        let writer = try KeyboardPCMFile(url: file, inputSampleRate: 16_000)
+        writer.append(first)
+        let stream = try XCTUnwrap(lab.startStream(file: file, allowed: { true }, status: { routes.append($0) }))
+        try await eventually { received.count >= 9_600 }
+        XCTAssertEqual(received, first.prefix(received.count))
+        XCTAssertEqual(routes, [.streaming])
+        stream.freeze()
+        writer.append(second)
+        try writer.finish()
+        let result = try await lab.transcript(file: file, seconds: 0.75, verbatim: true,
+                                               stream: stream, status: { routes.append($0) }, allowed: { true })
+        let committed = first + second + Data([1])
+        XCTAssertEqual(received, committed + Data(SHA256.hash(data: committed)))
+        XCTAssertEqual(calls, 1)
+        XCTAssertEqual(routes, [.streaming, .astra])
+        XCTAssertEqual(result, "A lighthouse.")
+    }
+
+    func testRevocationDurationAndIncognitoCancelAnUploadWithoutRetry() async throws {
+        try write(first)
+        for reason in 0..<5 {
+            defaults.set(false, forKey: KeyboardIncognito.key)
+            lab.isEnabled = true
+            lab.streamsAudio = true
+            var calls = 0
+            var cancelled = false
+            var status: AstraStatus?
+            lab.transport = { _ in
+                calls += 1
+                defer { cancelled = true }
+                try await Task.sleep(for: .seconds(8))
+                throw URLError(.timedOut)
+            }
+            let stream = try XCTUnwrap(lab.startStream(file: file, allowed: { true }, status: { status = $0 }))
+            try await eventually { calls == 1 }
+            if reason == 0 { lab.streamsAudio = false }
+            if reason == 1 { defaults.set(true, forKey: KeyboardIncognito.key) }
+            if reason == 4 { lab.isEnabled = false }
+            let result = try await lab.transcript(file: file, seconds: reason == 2 ? 30.1 : 0.5,
+                verbatim: false, stream: stream, status: { status = $0 }, allowed: { reason != 3 })
+            XCTAssertNil(result)
+            XCTAssertEqual(status, reason == 2 ? .tooLong : .onDevice)
+            try await eventually { cancelled }
+            XCTAssertEqual(calls, 1)
+        }
+    }
+
+    func testStreamFailureFallsBackOnceAndNoStreamUsesTheWholeClip() async throws {
+        lab.streamsAudio = true
+        try write(first)
+        var calls = 0
+        var status: AstraStatus?
+        lab.transport = { request in
+            calls += 1
+            XCTAssertNotNil(request.httpBodyStream)
+            throw URLError(.timedOut)
+        }
+        let stream = try XCTUnwrap(lab.startStream(file: file, allowed: { true }, status: { status = $0 }))
+        try await eventually { status == .unavailable }
+        XCTAssertEqual(stream.failure, .unavailable)
+        let failure = try await lab.transcript(file: file, seconds: 0.5, verbatim: false,
+            stream: stream, status: { status = $0 }, allowed: { true })
+        XCTAssertNil(failure)
+        XCTAssertEqual(status, .unavailable)
+        XCTAssertEqual(calls, 1)
+        lab.transport = { request in
+            calls += 1
+            XCTAssertEqual(request.httpBody, self.first)
+            return Data(#"{"text":"done"}"#.utf8)
+        }
+        let short = try XCTUnwrap(lab.startStream(file: file, allowed: { true }, status: { status = $0 }))
+        let result = try await lab.transcript(file: file, seconds: 0.5, verbatim: false,
+            stream: short, status: { status = $0 }, allowed: { true })
+        XCTAssertEqual(result, "done")
+        XCTAssertEqual(status, .astra)
+        XCTAssertEqual(calls, 2)
+    }
+
+    func testParentCancellationEndsThePendingResponse() async throws {
+        lab.streamsAudio = true
+        try write(first)
+        var started = false
+        var cancelled = false
+        lab.transport = { _ in
+            started = true
+            defer { cancelled = Task.isCancelled }
+            try await Task.sleep(for: .seconds(5))
+            return Data(#"{"text":"late"}"#.utf8)
+        }
+        let stream = try XCTUnwrap(lab.startStream(file: file, allowed: { true }, status: { _ in }))
+        try await eventually { started }
+        var finishing = false
+        let parent = Task {
+            try await lab.transcript(file: file, seconds: 0.5, verbatim: false, stream: stream,
+                                     status: { finishing = $0 == .astra }, allowed: { true })
+        }
+        try await eventually { finishing }
+        parent.cancel()
+        do {
+            _ = try await parent.value
+            XCTFail("The cancelled job should stop without starting local recognition")
+        } catch is CancellationError {}
+        try await eventually { cancelled }
+    }
+
+    func testRouteBadgeSurvivesTheBridgeWithoutTypingLogs() throws {
+        let bridge = KeyboardBridge(defaults: defaults)
+        let model = KeyboardViewModel()
+        let snap = KeyboardSnapshot(state: .transcribing, heartbeat: 100, expiresAt: 110, jobID: "new",
+            activeAstraStatus: .astra, resultAstraStatus: .unavailable)
+        bridge.publish(snap)
+        let wire = bridge.snapshot()
+        XCTAssertNil(wire.stages)
+        XCTAssertEqual(wire, snap)
+        model.applyBridgeState(hasFullAccess: true, snapshot: wire, isModelInstalled: true, style: .polished,
+                               now: 101, animated: false)
+        XCTAssertEqual(model.activeAstraStatus, .astra)
+        XCTAssertEqual(model.statusSlot, .message(AstraStatus.astra.label, isFailure: false))
+        let payload = KeyboardResult(id: "test", transcript: "done", astraStatus: .onDevice)
+        let result = try XCTUnwrap(KeyboardLocalCapturePhase.finished(jobID: "1", result: payload)
+            .snapshot(now: 101, loudnessDB: -62))
+        XCTAssertEqual(result.resultAstraStatus, .onDevice)
+        model.showAstraResult(result.resultAstraStatus)
+        model.applyBridgeState(hasFullAccess: true, snapshot: result, isModelInstalled: true, style: .polished,
+                               now: 101, animated: false)
+        XCTAssertEqual(model.statusSlot, .message(AstraStatus.onDevice.label, isFailure: false))
+        model.applyBridgeState(hasFullAccess: true, snapshot: KeyboardSnapshot(state: .recording, heartbeat: 101,
+            expiresAt: 111, activeAstraStatus: .streaming), isModelInstalled: true, style: .polished, now: 101, animated: false)
+        XCTAssertNil(model.astraResult)
+        XCTAssertEqual(model.activeAstraStatus, .streaming)
+    }
+
+    func testRecordingAndUndoLabelsUpdateInPlaceOnANarrowKeyboard() throws {
+        let panel = HexKeyRecordingPanel(loudness: { -62 })
+        defer { panel.tearDown() }
+        panel.frame = CGRect(x: 0, y: 0, width: 320, height: 44)
+        let well = try XCTUnwrap(panel.scope.superview)
+        let label = try XCTUnwrap(well.subviews.compactMap { $0 as? UILabel }.first)
+        for route in [AstraStatus.afterStop, .streaming, .unavailable, .tooLong] {
+            panel.update(phase: .recording, status: route)
+            panel.layoutIfNeeded()
+            XCTAssertFalse(label.isHidden)
+            XCTAssertEqual(label.text, route.shortLabel)
+            XCTAssertEqual(label.accessibilityLabel, route.label)
+            XCTAssertGreaterThan(label.bounds.width, 0)
+            XCTAssertGreaterThan(panel.scope.bounds.width, 0)
+            XCTAssertEqual(label.frame.maxX, panel.scope.frame.minX, accuracy: 0.01)
+        }
+        panel.update(phase: .recording)
+        panel.layoutIfNeeded()
+        XCTAssertTrue(label.isHidden)
+        XCTAssertEqual(panel.scope.frame, well.bounds)
+
+        let strip = KeyboardStripView(frame: CGRect(x: 0, y: 0, width: 264, height: 44))
+        var undone = false
+        strip.onUndoDictation = { undone = true }
+        strip.update(suggestions: [], showsUndo: true, statusText: nil, astraResult: .unavailable)
+        strip.layoutIfNeeded()
+        let chip = try XCTUnwrap(strip.subviews.compactMap { $0 as? UIButton }.first {
+            !$0.isHidden && $0.accessibilityValue == AstraStatus.unavailable.label
+        })
+        XCTAssertTrue(chip.configuration?.title?.contains(AstraStatus.unavailable.shortLabel) == true)
+        XCTAssertLessThanOrEqual(chip.frame.maxX, strip.bounds.maxX)
+        chip.sendActions(for: .touchUpInside)
+        XCTAssertTrue(undone)
+        strip.update(suggestions: [], showsUndo: true, statusText: nil)
+        XCTAssertEqual(chip.configuration?.title, String(localized: "Undo dictation"))
+        XCTAssertNil(chip.accessibilityValue)
+    }
+}

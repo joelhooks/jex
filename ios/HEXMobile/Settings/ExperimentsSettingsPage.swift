@@ -12,6 +12,9 @@ struct ExperimentsSettingsPage: View {
     @State private var checkingAstra = false
     @State private var astraUnavailable = false
     @State private var confirmingAstra = false
+    @State private var confirmingStream = false
+    @State private var checkingStream = false
+    @State private var streamUnavailable = false
     @State private var confirmingTouchReset = false
 
     private func toggleBinding(_ get: @escaping () -> Bool, _ set: @escaping (Bool) -> Void) -> Binding<Bool> {
@@ -42,6 +45,11 @@ struct ExperimentsSettingsPage: View {
     private var adaptiveTouchOn: Bool {
         _ = revision
         return AdaptiveTouchSettings().isEnabled(fullAccess: KeyboardBridge().fullAccessSeenAt != nil)
+    }
+
+    private var astraEnabled: Bool {
+        _ = revision
+        return AstraDictation().isEnabled
     }
 
     private var suggestionBlocksOn: Bool {
@@ -78,6 +86,41 @@ struct ExperimentsSettingsPage: View {
         }
     }
 
+    private var streamRow: some View {
+        SettingsToggleRow(
+            title: String(localized: "Stream while speaking"),
+            detail: checkingStream ? String(localized: "Checking the private server…")
+                : String(localized: "Upload audio as you speak. Astra transcribes once you stop."),
+            isOn: toggleBinding({ AstraDictation().streamsAudio }, { on in
+                if on { confirmingStream = true } else { AstraDictation().streamsAudio = false }
+            })
+        )
+        .disabled(checkingStream)
+        .task(id: checkingStream) {
+            guard checkingStream else { return }
+            let ready = await AstraDictation().ready(streaming: true)
+            guard !Task.isCancelled else { return }
+            checkingStream = false
+            if ready {
+                AstraDictation().streamsAudio = true
+                revision += 1
+            } else {
+                streamUnavailable = true
+            }
+        }
+        .alert("Stream to your private server?", isPresented: $confirmingStream) {
+            Button("Cancel", role: .cancel) {}
+            Button("Turn On") { checkingStream = true }
+        } message: {
+            Text("Your server receives up to 30 seconds as you speak, even if you cancel. Only finished short recordings go to OpenAI. Your proxy may keep audio or text. Incognito stays on this iPhone.")
+        }
+        .alert("Streaming unavailable", isPresented: $streamUnavailable) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Check Tailscale and your relay version. Astra will still try after you stop.")
+        }
+    }
+
     @ViewBuilder
     private var dictationSection: some View {
         SettingsSectionHeader(title: "Dictation")
@@ -91,7 +134,7 @@ struct ExperimentsSettingsPage: View {
                         if on { confirmingAstra = true } else { AstraDictation().isEnabled = false }
                     })
                 )
-                .disabled(checkingAstra)
+                .disabled(checkingAstra || checkingStream)
                 .task(id: checkingAstra) {
                     guard checkingAstra else { return }
                     let ready = await AstraDictation().ready()
@@ -116,6 +159,10 @@ struct ExperimentsSettingsPage: View {
                     Text("Manual dictations up to 30 seconds go through your private server to OpenAI. Your proxy may save audio or transcripts in logs or temporary files, even if dictation fails. Incognito keeps audio on this iPhone.")
                 }
                 SettingsDivider()
+                if astraEnabled {
+                    streamRow
+                    SettingsDivider()
+                }
             }
 
             SettingsToggleRow(

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { PassThrough } from 'node:stream'
 import { EventEmitter } from 'node:events'
 import { Readable } from 'node:stream'
 import { test } from 'node:test'
@@ -107,6 +109,7 @@ test('fixed Responses API envelope, exact PCM samples, no storage, text-only res
     const body = JSON.parse(options.body)
     assert.equal(body.store, false)
     assert.equal(body.model, config.model)
+    assert.equal(body.service_tier, 'priority')
     assert.equal(body.reasoning.effort, 'low')
     const [prompt, audio] = body.input[0].content
     assert.equal(prompt.text.includes('[laughs]'), style === 'verbatim')
@@ -150,4 +153,120 @@ test('personal logging acceptance enables a single phone and still enforces iden
   for (const invalid of ['', 'first,', 'first,second,third']) {
     assert.throws(() => configuration({ ...personal, JEX_NODES: invalid }))
   }
+})
+
+const streaming = {
+  'content-type': 'application/octet-stream',
+  'x-jex-stream': 'pcm16-v1',
+  'transfer-encoding': 'chunked'
+}
+function seal(audio, style = 0) {
+  const data = Buffer.concat([audio, Buffer.from([style])])
+  return Buffer.concat([data, createHash('sha256').update(data).digest()])
+}
+
+function pipe(run, body, fields = streaming, res = new EventEmitter()) {
+  const req = Object.assign(body, {
+    url: '/v1/dictate', method: 'POST', socket: { remoteAddress: '100.64.0.2' }, headers: fields
+  })
+  res.writeHead = status => { res.status = status }
+  res.end = body => { res.body = body }
+  return run(req, res).then(() => res)
+}
+
+test('capability requires an allowed phone and advertises only the requested stream version', async () => {
+  const get = { method: 'GET', headers: { 'x-jex-stream': 'pcm16-v1' } }
+  const run = handler(config, identify, () => assert.fail('no inference'))
+  assert.equal((await submit(run, get)).body, '{"ready":true,"streaming":true}')
+  assert.equal((await submit(handler(config, async () => null), get)).status, 403)
+  assert.equal((await submit(run, { ...get, headers: { 'x-jex-stream': 'other' } })).status, 400)
+  assert.equal((await submit(run, { method: 'GET', headers: {} })).body, '{"ready":true}')
+})
+
+test('stream starts receiving before stop, finalizes once after the last byte, shares the busy slot', async () => {
+  const source = new PassThrough()
+  const capsule = seal(pcm, 1)
+  let calls = 0
+  const run = handler(config, identify, async (_, audio, style) => {
+    calls++
+    assert.deepEqual(audio, pcm)
+    assert.equal(style, 'verbatim')
+    return 'finished'
+  })
+  const result = pipe(run, source)
+  source.write(capsule.subarray(0, 16385))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(source.readableLength, 0)
+  assert.equal((await submit(run)).status, 429)
+  source.write(capsule.subarray(16385, -1))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(calls, 0)
+  source.end(capsule.subarray(-1))
+  assert.equal((await result).body, '{"text":"finished"}')
+  assert.equal(calls, 1)
+})
+
+test('stream accepts exact sample limits and rejects incomplete, changed or oversized audio', async () => {
+  for (const size of [9600, 960000]) {
+    const run = handler(config, identify, (_, data, style) => {
+      assert.equal(data.length, size)
+      assert.equal(style, 'plain')
+      return 'OK'
+    })
+    assert.equal((await pipe(run, Readable.from([seal(Buffer.alloc(size))]))).status, 200)
+  }
+  const altered = seal(pcm)
+  altered[0] ^= 1
+  for (const body of [Buffer.alloc(0), pcm, seal(pcm).subarray(0, -1), altered, seal(pcm, 2),
+    ...[9598, 31999, 960002].map(n => seal(Buffer.alloc(n)))]) {
+    let calls = 0
+    const run = handler(config, identify, () => { calls++; return 'no' })
+    assert.notEqual((await pipe(run, Readable.from([body]))).status, 200)
+    assert.equal(calls, 0)
+  }
+})
+
+test('stream identity and framing fail closed and every start counts against the same budget', async () => {
+  for (const fields of [{ ...streaming, 'x-jex-style': 'plain' }, { ...streaming, 'transfer-encoding': undefined },
+    { ...streaming, 'content-length': '32000' }, { ...streaming, 'x-jex-stream': 'v2' },
+    { ...streaming, 'content-encoding': 'gzip' }, { ...headers, 'transfer-encoding': 'chunked' }]) {
+    assert.equal((await submit(handler(config, identify), { headers: fields })).status, 400)
+  }
+  let calls = 0
+  const adapter = () => { calls++; return 'ok' }
+  assert.equal((await pipe(handler(config, async () => null, adapter), Readable.from([seal(pcm)]))).status, 403)
+  const run = handler(config, identify, adapter, () => 1)
+  for (let i = 0; i < 3; i++) {
+    assert.equal((await submit(run)).status, 200)
+    assert.equal((await pipe(run, Readable.from([seal(pcm)]))).status, 200)
+  }
+  assert.equal((await pipe(run, Readable.from([seal(pcm)]))).status, 429)
+  assert.equal(calls, 6)
+})
+
+test('cancel while recording closes the stream without upstream audio and releases the slot', async () => {
+  const source = new PassThrough()
+  const res = new EventEmitter()
+  let calls = 0
+  const run = handler(config, identify, () => { calls++; return 'bad' })
+  const result = pipe(run, source, streaming, res)
+  source.write(pcm)
+  await new Promise(resolve => setImmediate(resolve))
+  res.emit('close')
+  await result
+  assert.equal(source.destroyed, true)
+  assert.equal(calls, 0)
+  assert.equal((await submit(run, { method: 'GET', headers: {} })).status, 200)
+})
+
+test('idle uploads are cut off without proxy calls and release the shared slot', async () => {
+  let count = 0
+  const run = handler(config, identify, () => { count++; return 'no' }, Date.now, 25)
+  const source = new PassThrough()
+  source.write(pcm)
+  const result = await pipe(run, source)
+  assert.notEqual(result.status, 200)
+  assert.equal(source.destroyed, true)
+  assert.equal(count, 0)
+  assert.equal((await submit(run, { method: 'GET', headers: {} })).status, 200)
 })

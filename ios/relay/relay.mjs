@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:https'
 import { isIPv4 } from 'node:net'
@@ -6,6 +7,9 @@ import { promisify } from 'node:util'
 
 const exec = promisify(execFile)
 const maxBytes = 30 * 16000 * 2
+const streamVersion = 'pcm16-v1'
+const trailerBytes = 1 + 32 // final style byte and SHA-256 of the completed recording plus style
+const uploadTimeout = 35_000
 const tailIP = ip => isIPv4(ip) && ip.startsWith('100.') && +ip.split('.')[1] >= 64 && +ip.split('.')[1] < 128
 
 export function configuration(env) {
@@ -57,7 +61,7 @@ export async function transcribe({ proxy, model, key }, pcm, style, signal, send
     method: 'POST', redirect: 'error', signal,
     headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', 'X-Cliproxy-Agent': 'name=jex/dictation,row=dictation,role=relay' },
     body: JSON.stringify({
-      model, store: false, reasoning: { effort: 'low' },
+      model, store: false, service_tier: 'priority', reasoning: { effort: 'low' },
       input: [{ role: 'user', content: [
         { type: 'input_text', text: prompt },
         { type: 'input_audio', audio_url: 'data:audio/wav;base64,' + wav(pcm).toString('base64'), format: { type: 'audio/wav' } }
@@ -89,7 +93,31 @@ async function readBounded(stream, limit) {
   return Buffer.concat(chunks)
 }
 
-export function handler(config, identify = whois, dictate = transcribe, now = Date.now) {
+// A disconnect, even exactly on a sample boundary, must never finalize a dictation.
+// Only a deliberate stop produces the digest of the closed WAV's PCM and final style.
+// The transport can split audio and the trailer at any byte boundary.
+async function readStream(req, onIdle, idleMs) {
+  const buffer = Buffer.alloc(maxBytes + trailerBytes)
+  let count = 0
+  const idle = setTimeout(onIdle, idleMs)
+  try {
+    for await (const chunk of req) {
+      if (chunk.length > buffer.length - count) throw Error('oversize')
+      buffer.set(chunk, count)
+      count += chunk.length
+      idle.refresh()
+    }
+  } finally {
+    clearTimeout(idle)
+  }
+  const size = count - trailerBytes
+  if (size < 9600 || size % 2 || buffer[size] > 1) return null
+  const digest = createHash('sha256').update(buffer.subarray(0, size + 1)).digest()
+  if (!digest.equals(buffer.subarray(size + 1, count))) return null
+  return { pcm: buffer.subarray(0, size), style: buffer[size] === 1 ? 'verbatim' : 'plain' }
+}
+
+export function handler(config, identify = whois, dictate = transcribe, now = Date.now, idleMs = 5_000) {
   let busy = false
   let starts = []
   return async (req, res) => {
@@ -101,36 +129,53 @@ export function handler(config, identify = whois, dictate = transcribe, now = Da
     if (!config.enabled) return finish(503)
     if (req.url !== '/v1/dictate' || !['GET', 'POST'].includes(req.method)) return finish(404)
     const readiness = req.method === 'GET'
-    if (readiness && (req.headers['transfer-encoding'] || Number(req.headers['content-length'] ?? 0) !== 0)) return finish(400)
-    const size = Number(req.headers['content-length'])
+    const version = req.headers['x-jex-stream']
+    const streaming = version === streamVersion
+    if (version !== undefined && !streaming) return finish(400)
+    const encoding = req.headers['transfer-encoding']
+    const length = req.headers['content-length']
+    const size = Number(length)
     const style = req.headers['x-jex-style']
-    if (!readiness && (!Number.isInteger(size) || size < 9600 || size > maxBytes || size % 2 ||
-        !['plain', 'verbatim'].includes(style) || req.headers['content-type'] !== 'application/octet-stream' ||
-        req.headers['content-encoding'])) return finish(400)
+    if (readiness) {
+      if (encoding !== undefined || Number(length ?? 0) !== 0) return finish(400)
+    } else {
+      if (req.headers['content-type'] !== 'application/octet-stream' ||
+          req.headers['content-encoding'] !== undefined) return finish(400)
+      if (streaming) {
+        if (encoding !== 'chunked' || length !== undefined || style !== undefined) return finish(400)
+      } else if (encoding !== undefined || !Number.isInteger(size) || size < 9600 ||
+          size > maxBytes || size % 2 || !['plain', 'verbatim'].includes(style)) return finish(400)
+    }
     const ip = req.socket.remoteAddress
     if (!tailIP(ip)) return finish(403)
     if (busy) return finish(429)
     busy = true
     const controller = new AbortController()
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)])
+    const upload = AbortSignal.any([controller.signal, AbortSignal.timeout(streaming ? uploadTimeout : 10_000)])
+    const closeUpload = () => req.destroy()
+    upload.addEventListener('abort', closeUpload, { once: true })
     res.once('close', () => controller.abort())
     try {
       const identity = await identify(ip)
       if (!config.nodes.has(identity?.Node?.StableID) || identity?.UserProfile?.LoginName !== config.login) return finish(403)
-      if (readiness) return finish(200, { ready: true })
+      upload.throwIfAborted()
+      if (readiness) return finish(200, streaming ? { ready: true, streaming: true } : { ready: true })
       const time = now()
       starts = starts.filter(start => time - start < 60_000)
       if (starts.length >= 6) return finish(429)
       starts.push(time)
-      const pcm = await readBounded(req, size)
-      if (pcm.length !== size) return finish(400)
-      signal.throwIfAborted()
-      const text = await dictate(config, pcm, style, signal)
+      const audio = streaming ? await readStream(req, () => controller.abort(), idleMs) : { pcm: await readBounded(req, size), style }
+      upload.throwIfAborted()
+      if (!audio || (!streaming && audio.pcm.length !== size)) return finish(400)
+      upload.removeEventListener('abort', closeUpload)
+      const signal = streaming ? AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]) : upload
+      const text = await dictate(config, audio.pcm, audio.style, signal)
       signal.throwIfAborted()
       finish(200, { text })
     } catch {
       finish(502)
     } finally {
+      upload.removeEventListener('abort', closeUpload)
       busy = false
     }
   }
@@ -144,7 +189,7 @@ if (import.meta.main) {
     if (!config.key || /\s/.test(config.key)) throw Error('credential')
     const server = createServer({
       cert: credential('tls-cert'), key: credential('tls-key'), minVersion: 'TLSv1.2',
-      requestTimeout: 10000, headersTimeout: 5000, connectionsCheckingInterval: 1000
+      requestTimeout: uploadTimeout, headersTimeout: 5000, connectionsCheckingInterval: 1000
     }, handler(config))
     if (process.argv[2] === 'preflight') {
       console.log('Relay configuration and TLS loaded. No listener or upstream request.')

@@ -75,6 +75,7 @@ final class KeyboardViewController: UIInputViewController {
     private var autoStartPending = false
     private var autoStarting = false
     private var astraWarmJob: (id: String, document: UUID)?
+    private var lastStreamCheck: TimeInterval = 0
     private var allowsAstra: Bool {
         guard !autoStarting, isShown, AstraDictation().maySend else { return false }
         return AstraDictation.permitsField(
@@ -1036,6 +1037,15 @@ final class KeyboardViewController: UIInputViewController {
         localDictation.syncWarmDucking(snapshot: appSnapshot,
             eligible: isShown && !isRetired && viewModel.pendingCommand?.kind != .stop
                 && viewModel.pendingCommand?.kind != .cancel, now: now)
+        if let job = astraWarmJob, now - lastStreamCheck >= 0.2, appSnapshot.jobID == job.id,
+           appSnapshot.state == .recording, AstraDictation().streamsAudio {
+            lastStreamCheck = now
+            if job.document == currentDocument && allowsAstra {
+                bridge.confirmStream(jobID: job.id, at: now)
+            } else {
+                astraWarmJob = nil
+            }
+        }
         let snap = localSnapshot ?? appSnapshot
         if let timeline = warmStartTimeline, timeline.observe(snap, now: now) { warmStartTimeline = nil }
         var insertedResult = false
@@ -1094,6 +1104,7 @@ final class KeyboardViewController: UIInputViewController {
               let resultID = snap.resultID,
               let transcript = snap.transcript,
               bridge.lastInsertedResultID != resultID else { return false }
+        viewModel.showAstraResult(snap.resultAstraStatus)
         insertDictation(
             transcript,
             resultID: resultID,
@@ -1464,6 +1475,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func cancelWarmDictation() {
+        astraWarmJob = nil
         localDictation.endWarmDucking()
         let now = Date().timeIntervalSince1970
         guard let jobID = viewModel.currentSnapshot.jobID ?? viewModel.pendingCommand?.jobID else { return }
