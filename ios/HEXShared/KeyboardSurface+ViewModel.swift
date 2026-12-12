@@ -134,6 +134,7 @@ final class KeyboardViewModel: ObservableObject {
         case starting
         case recording
         case message(String, isFailure: Bool)
+        case route(AstraStatus)
         case translationNote(TranslationFailure)
         /// A dictation tap couldn't dictate here: why, with Open Hex and ✕.
         case dictationBlock(KeyboardDictationBlock)
@@ -195,7 +196,7 @@ final class KeyboardViewModel: ObservableObject {
         case .recording:
             return .recording
         case .transcribing:
-            if let activeAstraStatus { return .message(activeAstraStatus.label, isFailure: false) }
+            if let activeAstraStatus { return .route(activeAstraStatus) }
             return .none
         case .failed:
             if let dictationBlock { return .dictationBlock(dictationBlock) }
@@ -207,7 +208,7 @@ final class KeyboardViewModel: ObservableObject {
             if let translationNote { return .translationNote(translationNote) }
             if let statusMessage { return .message(statusMessage, isFailure: false) }
             if let stoppedNote { return .message("\(stoppedNote.title). \(stoppedNote.detail)", isFailure: false) }
-            if let astraResult { return .message(astraResult.label, isFailure: false) }
+            if let astraResult { return .route(astraResult) }
             return isWarmAvailable ? .warm : .none
         }
     }

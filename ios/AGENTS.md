@@ -18,7 +18,7 @@ Load the matching skill in `skills/` before running its workflow:
 
 ## Jex-specific map (`ios/`)
 
-- **Astra dictation:** [personal setup](relay/README.md), `HEXShared/AstraDictation.swift`, `AstraStream.swift`, `AstraUpload.swift` and `AstraStatus.swift`. Keep the endpoint plist untracked. Run `AstraDictationTests`, `AstraStreamTests`, `DictationStateMachineTests` and `node --test ios/relay/relay.test.mjs`. On a Mac, `node ios/relay/check-stream.mjs` verifies the Swift upload against the relay using synthetic samples.
+- **Astra dictation:** [personal setup](relay/README.md), `HEXShared/AstraDictation.swift`, `AstraStream.swift`, `AstraUpload.swift`, `AstraRouting.swift`, `AstraStatus.swift` and `AstraDiagnostics.swift`. Keep the endpoint plist untracked. Run `AstraDictationTests`, `AstraRoutingTests`, `AstraStreamTests`, `DictationStateMachineTests` and `node --test ios/relay/relay.test.mjs`. On a Mac, `node ios/relay/check-stream.mjs` verifies the Swift upload against the relay using synthetic samples.
 - **Neural context LM:** `HEXShared/FullKeyboard/ContextLanguageModel.swift`, `HEXKeyboard/KeyboardViewController+NeuralLM.swift`, `NeuralLM/README.md`, `scripts/convert-gboard-lm.py`.
 - **Gboard-style key hints:** `HEXShared/FullKeyboard/KeyboardHints.swift`, `HEXShared/FullKeyboard/KeyboardKeyPlaneView.swift`, `HEXShared/FullKeyboard/FullKeyboardPalette.swift`, `HEXMobileTests/FullKeyboardEngineTests+Hints.swift`, `HEXMobileTests/KeyboardHintRenderTests.swift`.
 - **Space-bar cursor (horizontal + vertical):** `HEXShared/FullKeyboard/SpaceCursor.swift`, `HEXShared/FullKeyboard/SpaceCursorLines.swift`, `HEXShared/FullKeyboard/Engine/FullKeyboardEngine+Trackpad.swift`, `HEXMobileTests/SpaceCursor*Tests.swift`.

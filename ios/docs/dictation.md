@@ -12,7 +12,7 @@ capture, audio and the Action Button. The keyboard's own keys are in
 **Status:** Internal TestFlight app (`HEXMobile`), custom keyboard extension
 (`HEXKeyboard`), and Live Activity + Control Center widget extension
 (`HEXWidgets`). The containing app records a generation-scoped temporary WAV,
-transcribes on-device with Apple Speech on iOS 26+ (`SpeechTranscriber`, or
+and by default transcribes on-device with Apple Speech on iOS 26+ (`SpeechTranscriber`, or
 `DictationTranscriber` for the languages it lacks, such as Norwegian, Danish,
 Swedish and Hebrew) or FluidAudio Parakeet V2 (iOS 18+, English). Before iOS 26,
 every other language, and English on 3 GB iPhones (iPhone XR, SE 2nd generation)
@@ -55,14 +55,17 @@ phone's identity with the relay. That check contains no audio. If it fails, the 
 stays off. Turn it off to keep subsequent dictations local. An upload already made
 cannot be recalled.
 
-Start and stop a short recording manually in the app, the keyboard or a warm session.
+Turning it on prefers Astra for clips from 0.3 to 30 seconds in the app,
+the keyboard, keyboard auto-start, warm sessions, Shortcuts and the Action
+Button. Jex keeps the local recognizer ready for fallback. The [route
+icon](keyboard.md#where-dictation-ran) shows which engine supplied the words.
 There are two ways to send the same mono 16 kHz PCM16 samples and style choice.
 
 - **Astra on stop** is the default once you enable Astra. The phone waits until
   you finish, then sends one recording to your relay.
 - **Stream while speaking** has its own confirmation and audio-free relay check.
   It starts off, including on upgrade. It overlaps transfer to the relay with
-  recording. **Streaming** appears when the phone starts uploading. If you stop
+  recording. A cloud with an up arrow appears when uploading starts. If you stop
   before any samples are available, Jex uses the original whole recording path.
   Turning off Astra clears the streaming preference.
 
@@ -80,12 +83,39 @@ asks for `[pause]` and `[laughs]`. Existing local correction, style and translat
 steps still apply. The iPhone supplies [Live words](#while-the-keyboard-records-live-words-settings--dictation-ios-26)
 where available. No typing context, vocabulary or partial text accompanies the audio.
 
-Incognito, protected fields, missing Full Access in the keyboard, automatic starts,
-cold handoffs, recovered recordings and shortcuts use local recognition. The
-keyboard requires the same identified document at start and stop. During a warm
-upload the keyboard also confirms the job after each batch of samples is read.
-Only a job ID and timestamp cross the App Group for this check. Missing or stale
-confirmation ends the upload. Older commands grant no permission to upload.
+Incognito, protected fields, missing Full Access and recovered recordings stay
+local. The keyboard rechecks the visible field and access at stop and while
+uploading. If iOS omits a field ID, Jex requires one uninterrupted keyboard
+appearance and stable input traits. If an ID arrives later, it binds to that
+field. A different or lost ID ends eligibility for the recording.
+
+During a warm upload the keyboard confirms the job after each batch of
+samples is read. If confirmation stalls before the first request, Jex waits for
+a permitted stop to send one whole clip. If the upload already started, it
+ends without retrying. Commands with no permission cannot authorize audio.
+
+Opening Jex from the keyboard requires a fresh one-use permit from a named
+field in the App Group. A URL alone cannot grant it. This path waits for
+Done in the foreground app or a stop from the original field. Only a
+per-job digest is used to match the field on return.
+
+### Diagnostics
+
+**Settings › Labs › Astra diagnostics** has an audio-free **Check relay**
+button. This verifies phone access and the enabled upload protocol. It
+doesn't run the speech model. The latest 20 eligible attempts stay in the
+App Group until replaced, cleared on the phone or Astra is turned off.
+Each records the build, how capture started, whether iOS supplied a field ID,
+requested and actual upload modes, outcome, HTTP status, clip length, time
+from stop to engine decision and time to final text. A fresh random number
+links the phone and relay events for a single attempt.
+
+Jex sends one best-effort metadata report to the private relay separately
+from audio. A report failure has no effect on dictation. No report contains
+audio, text, field identifiers, device or app names, URLs or error messages.
+Disabled, private, revoked and cancelled jobs produce no phone report. The
+relay can still record timing for requests it already received. Its journal
+retention is independent of the phone. Typing logs are unnecessary.
 
 ### Private build configuration
 
@@ -102,7 +132,7 @@ Provide the ignored
 `Endpoint` containing the relay's HTTPS tailnet URL ending in `/v1/dictate`. Both
 the app and extension need this resource. It contains no key or other credentials.
 Omit it to hide the Lab and disable the entire path. Run `AstraDictationTests`,
-`AstraStreamTests` and `DictationStateMachineTests`
+`AstraRoutingTests`, `AstraStreamTests` and `DictationStateMachineTests`
 with synthetic audio. The standalone Mac smoke test in `ios/scripts` is separate
 from the app and uses synthesized speech only.
 

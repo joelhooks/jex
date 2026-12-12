@@ -95,8 +95,12 @@ final class AstraStream {
                     guard !bytes.isEmpty, sent > 0 || bytes.count >= AstraUpload.minimumBytes else { continue }
                     let readAt = Date().timeIntervalSince1970
                     while !confirmed(readAt) {
-                        guard allowed(), Date().timeIntervalSince1970 - readAt < 1.5 else {
-                            return self.abort(.onDevice, status)
+                        guard allowed() else { return self.abort(.onDevice, status) }
+                        if Date().timeIntervalSince1970 - readAt >= 1.5 {
+                            // Before any request, wait for explicit stop permission
+                            // and send the whole clip. Never retry a started upload.
+                            if self.upload == nil { return }
+                            return self.abort(.interrupted, status)
                         }
                         try await Task.sleep(for: .milliseconds(60))
                     }
@@ -107,10 +111,14 @@ final class AstraStream {
                         self.upload = AstraUpload(url: self.url) { [weak self] request in
                             // A relay can reject a request while we're still recording.
                             // Stop reading the WAV immediately, even if the pipe has room.
-                            defer {
+                            do {
+                                let data = try await send(request)
                                 if let self, !self.stopped { self.abort(.unavailable, status) }
+                                return data
+                            } catch {
+                                if let self, !self.stopped { self.abort(.fallback(for: error), status) }
+                                throw error
                             }
-                            return try await send(request)
                         }
                     }
                     guard let upload = self.upload else { return self.abort(.unavailable, status) }

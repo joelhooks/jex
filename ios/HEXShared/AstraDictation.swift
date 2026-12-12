@@ -18,9 +18,13 @@ struct AstraDictation {
     let relay: URL?
     var transport: @MainActor (URLRequest) async throws -> Data = Self.send
 
+    // A test or custom transport never reports to a live service implicitly.
+    var reportTransport: (@MainActor (URLRequest) async throws -> Data)?
+
     init(defaults: UserDefaults? = KeyboardBridge.sharedDefaults, relay: URL? = endpoint) {
         self.defaults = defaults
         self.relay = relay
+        if relay != nil, relay == Self.endpoint { reportTransport = Self.send }
     }
 
     static func relayURL(_ value: String?) -> URL? {
@@ -35,7 +39,11 @@ struct AstraDictation {
         get { relay != nil && defaults?.bool(forKey: Self.key) == true }
         nonmutating set {
             defaults?.set(newValue && relay != nil, forKey: Self.key)
-            if !newValue { defaults?.removeObject(forKey: Self.streamKey) }
+            if !newValue {
+                defaults?.removeObject(forKey: Self.streamKey)
+                clearReports()
+                clearHandoff()
+            }
         }
     }
 
@@ -44,20 +52,24 @@ struct AstraDictation {
         nonmutating set { defaults?.set(newValue && isEnabled, forKey: Self.streamKey) }
     }
 
-    func startStream(file: URL, allowed: @escaping () -> Bool,
+    func startStream(file: URL, attempt: AstraAttempt? = nil, allowed: @escaping () -> Bool,
                      confirmed: @escaping (TimeInterval) -> Bool = { _ in true },
                      status: @escaping (AstraStatus) -> Void) -> AstraStream? {
         guard let relay, streamsAudio, maySend, allowed() else { return nil }
-        let stream = AstraStream(file: file, url: relay, send: transport)
+        let stream = AstraStream(file: file, url: relay) { request in
+            if let attempt { return try await attempt.send(request) }
+            return try await transport(request)
+        }
         stream.start(allowed: { streamsAudio && maySend && allowed() }, confirmed: confirmed, status: status)
         return stream
     }
 
     var maySend: Bool { isEnabled && !KeyboardIncognito.isOn(in: defaults) }
 
-    func recordingStatus(eligible: Bool) -> AstraStatus? {
+    func recordingStatus(eligible: Bool, block: AstraStatus? = nil) -> AstraStatus? {
         guard isEnabled else { return nil }
-        return eligible ? .afterStop : .onDevice
+        guard maySend else { return .incognito }
+        return eligible ? .afterStop : block ?? .onDevice
     }
 
     static func permitsField(fullAccess: Bool, secure: Bool?, content: UITextContentType?,
@@ -83,26 +95,41 @@ struct AstraDictation {
 
     /// A nil result uses the existing on-device path. Cancellation must end the whole job.
     func transcript(file: URL, seconds: Double, verbatim: Bool, stream: AstraStream? = nil,
-                    status: (AstraStatus) -> Void = { _ in }, allowed: () -> Bool) async throws -> String? {
+                    attempt: AstraAttempt? = nil, block: () -> AstraStatus? = { nil },
+                    status update: (AstraStatus) -> Void = { _ in }, allowed: () -> Bool) async throws -> String? {
+        func status(_ route: AstraStatus) {
+            let actual: AstraStatus
+            if route == .onDevice {
+                actual = KeyboardIncognito.isOn(in: defaults) ? .incognito : block() ?? .onDevice
+            } else {
+                actual = route
+            }
+            attempt?.resolved(actual)
+            update(actual)
+        }
+        attempt?.stop(seconds: seconds)
         stream?.freeze()
         defer { stream?.cancel() }
         try Task.checkCancellation()
         func permitted() -> Bool {
             maySend && (stream == nil || streamsAudio) && allowed()
         }
-        guard let relay, permitted(), (0.30...30).contains(seconds) else {
-            status(seconds > 30 ? .tooLong : .onDevice)
-            return nil
-        }
+        guard let relay, permitted() else { status(.onDevice); return nil }
+        guard seconds >= 0.30 else { status(.tooShort); return nil }
+        guard seconds <= 30 else { status(.tooLong); return nil }
         if let cause = stream?.failure {
             status(cause)
             return nil
         }
         do {
-            guard let pcm = try await Self.samples(file) else { status(.onDevice); return nil }
+            guard let pcm = try? await Self.samples(file) else {
+                try Task.checkCancellation()
+                status(.invalidAudio)
+                return nil
+            }
             try Task.checkCancellation()
             guard permitted() else { status(.onDevice); return nil }
-            status(.astra)
+            status(.sending)
             let response: Data
             if let upload = stream?.upload {
                 response = try await upload.finish(pcm: pcm, verbatim: verbatim, allowed: permitted)
@@ -113,7 +140,8 @@ struct AstraDictation {
                 request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
                 request.setValue(verbatim ? "verbatim" : "plain", forHTTPHeaderField: "X-Jex-Style")
                 request.httpBody = pcm
-                response = try await transport(request)
+                if let attempt { response = try await attempt.send(request) }
+                else { response = try await transport(request) }
             }
             try Task.checkCancellation()
             guard permitted() else { status(.onDevice); return nil }
@@ -121,12 +149,13 @@ struct AstraDictation {
             let text = try JSONDecoder().decode(Transcript.self, from: response).text
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { throw URLError(.badServerResponse) }
+            status(.astra)
             return text
         } catch is CancellationError {
             throw CancellationError()
         } catch {
             try Task.checkCancellation()
-            status(.unavailable)
+            status(permitted() ? AstraStatus.fallback(for: error) : .onDevice)
             return nil
         }
     }
@@ -155,8 +184,9 @@ struct AstraDictation {
         let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         let (data, response) = try await session.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200, response.mimeType == "application/json"
-        else { throw URLError(.badServerResponse) }
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard http.statusCode == 200 else { throw AstraHTTPError(status: http.statusCode) }
+        guard response.mimeType == "application/json" else { throw URLError(.badServerResponse) }
         return data
     }
 

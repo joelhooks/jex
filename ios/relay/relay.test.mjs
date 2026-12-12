@@ -270,3 +270,100 @@ test('idle uploads are cut off without proxy calls and release the shared slot',
   assert.equal(count, 0)
   assert.equal((await submit(run, { method: 'GET', headers: {} })).status, 200)
 })
+
+const report = {
+  attempt: 12345678, build: 202601010001, source: 'warmAuto', namedField: false, wantsStream: true,
+  mode: 'stream', outcome: 'astra', http: 200, audioMs: 1480, decisionMs: 1124, resultMs: 1191, completed: true
+}
+
+function metrics(run, value = report, overrides = {}) {
+  const body = Buffer.from(typeof value === 'string' ? value : JSON.stringify(value))
+  const req = Object.assign(Readable.from([body]), {
+    url: '/v1/dictate/metrics', method: 'POST', socket: { remoteAddress: '100.64.0.2' },
+    headers: { 'content-type': 'application/json', 'content-length': String(body.length), ...overrides }
+  })
+  const res = new EventEmitter()
+  res.writeHead = status => { res.status = status }
+  res.end = data => { res.body = data }
+  return run(req, res).then(() => res)
+}
+
+test('only an authenticated phone may submit fixed-schema metrics and no report invokes inference', async () => {
+  let calls = 0
+  const events = []
+  const run = id => handler(config, id, () => { calls++ }, Date.now, 5000, event => events.push(event))
+  for (const id of [async () => null, async () => ({ Node: { StableID: 'first' }, UserProfile: { LoginName: 'other' } })]) {
+    assert.equal((await metrics(run(id))).status, 403)
+  }
+  assert.equal(events.length, 0)
+  const record = run(identify)
+  assert.equal((await metrics(record)).status, 200)
+  assert.equal(events[0].action, 'jex.dictation.phone')
+  assert.deepEqual(events[0].metadata, report)
+  assert.equal(events[0].duration_ms, report.resultMs)
+  assert.equal(events[0].success, true)
+  assert.equal((await metrics(record, { ...report, namedField: undefined, source: 'app', outcome: 'timedOut', http: 0 })).status, 200)
+  assert.equal(events[1].error, 'timedOut')
+  assert.equal(events[1].success, false)
+  assert.equal((await metrics(record, { ...report, completed: false })).status, 200)
+  assert.equal(events[2].error, 'no_result')
+  assert.equal(calls, 0)
+})
+
+test('unknown fields, arbitrary strings, oversized or malformed reports are never recorded', async () => {
+  const events = []
+  const make = () => handler(config, identify, () => assert.fail(), Date.now, 5000, e => events.push(e))
+  for (const value of ['{}', 'null', '[]', '{', 'x'.repeat(513), ...[
+    { text: 'sentinel' }, { outcome: 'sentinel' }, { source: 'sentinel' }, { mode: 'sentinel' }, { attempt: '123' },
+    { namedField: 'sentinel' }, { wantsStream: 1 }, { completed: null }, { http: 999 }, { build: -1 },
+    { decisionMs: 5000 }, { audioMs: -0.1 }, { attempt: 2 ** 32 }, { resultMs: 600001 }, { outcome: 'incognito' }
+  ].map(fields => ({ ...report, ...fields }))]) {
+    assert.equal((await metrics(make(), value)).status, 400)
+  }
+  for (const fields of [{ 'content-length': '20' }, { 'transfer-encoding': 'chunked' }, { 'content-encoding': 'gzip' },
+    { 'content-type': 'application/octet-stream' }, { 'x-jex-stream': 'pcm16-v1' }]) {
+    assert.equal((await metrics(make(), report, fields)).status, 400)
+  }
+  assert.equal(events.length, 0)
+})
+
+test('report budget and pending report are independent of dictation slots, and logging failures are harmless', async () => {
+  let calls = 0
+  let time = 0
+  const run = handler(config, identify, () => { calls++; return 'ok' }, () => time, 5000, () => { throw Error() })
+  const pending = metrics(run)
+  assert.equal((await metrics(run)).status, 429)
+  assert.equal((await submit(run)).status, 200)
+  assert.equal((await pending).status, 200)
+  for (let index = 1; index < 12; index++) assert.equal((await metrics(run)).status, 200)
+  assert.equal((await metrics(run)).status, 429)
+  for (let index = 1; index < 6; index++) assert.equal((await submit(run)).status, 200)
+  assert.equal((await submit(run)).status, 429)
+  assert.equal(calls, 6)
+  time = 60000
+  assert.equal((await metrics(run)).status, 200)
+})
+
+test('relay timing matches the phone attempt with no identity, input, transcript or exception detail', async () => {
+  let time = 0
+  const events = []
+  const run = handler(config, async () => { time += 5; return identify() }, () => {
+    time += 1500
+    if (events.length) throw Error('private failure')
+    return 'private text'
+  }, () => time, 5000, e => events.push(e))
+  const fields = { ...headers, 'x-jex-attempt': String(report.attempt), 'x-extra': 'private header' }
+  assert.equal((await submit(run, { headers: fields })).status, 200)
+  assert.equal(events[0].action, 'jex.dictation.relay')
+  assert.deepEqual(events[0].metadata, { attempt: report.attempt, route: 'clip', http: 200,
+    identifyMs: 5, uploadMs: 0, upstreamMs: 1500 })
+  assert.equal(events[0].duration_ms, 1505)
+  assert.equal((await pipe(run, Readable.from([seal(pcm)]), { ...streaming, 'x-jex-attempt': 'private' })).status, 502)
+  assert.equal(events[1].metadata.attempt, undefined)
+  assert.equal(events[1].metadata.route, 'stream')
+  assert.equal(events[1].error, 'upstream')
+  assert.equal(events[1].success, false)
+  assert.doesNotMatch(JSON.stringify(events), /private|first|100\.64|example|test-only/)
+  for (let n = 0; n < 60; n++) await submit(run, { method: 'GET', headers: {} })
+  assert.equal(events.length, 48)
+})

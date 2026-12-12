@@ -18,9 +18,15 @@ and laughter. If the server is unavailable, Jex uses local speech recognition.
 By default the phone waits until I stop to send the recording. I can also
 turn on **Stream while speaking** to upload to my relay during recording.
 That cuts the upload time left at the end. Astra still gets one complete
-clip after I stop. The keyboard shows **Streaming** during upload and
-labels the result so I can tell which engine supplied it. If I cancel
-while speaking, my relay may already have heard part of the recording.
+clip after I stop. If I cancel while speaking, my relay may already have
+received part of the recording.
+
+With the Lab on, Jex prefers Astra for eligible short clips, including
+auto-start and the Action Button. A cloud with a checkmark means Astra
+supplied the words. Tap the [icon](ios/docs/keyboard.md#where-dictation-ran)
+to see why the phone took over. **Labs → Astra diagnostics** shows the last
+20 eligible attempts. My private relay receives matching timing and outcome
+reports. They contain no audio or text.
 
 [Set up your own relay and enable the Lab](ios/relay/README.md). The example
 includes the server, tests and systemd unit. You supply your own private

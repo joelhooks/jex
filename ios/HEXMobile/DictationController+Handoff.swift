@@ -106,11 +106,7 @@ extension DictationController {
         if warmDuration == .off, let jobID = handoff?.jobID {
             let expired = handoff.map { now() - $0.requestedAt > KeyboardLaunchRequest.handoffWindow } ?? false
             if !expired {
-                startRecording(
-                    keyboardJobID: jobID,
-                    styleOverride: handoff?.style,
-                    copyToPasteboard: false
-                )
+                startHandoffRecording(jobID: jobID, style: handoff?.style)
                 // The keyboard finishes what it handed off: without the loop its Done and
                 // Cancel went unread and the recording ran to its 60 s limit.
                 startKeyboardSessionLoop()
@@ -125,11 +121,7 @@ extension DictationController {
             if let jobID = handoff?.jobID {
                 let expired = handoff.map { now() - $0.requestedAt > KeyboardLaunchRequest.handoffWindow } ?? false
                 if !expired {
-                    startRecording(
-                        keyboardJobID: jobID,
-                        styleOverride: handoff?.style,
-                        copyToPasteboard: false
-                    )
+                    startHandoffRecording(jobID: jobID, style: handoff?.style)
                     return
                 } else {
                     handoffNotice = String(localized: "Timed out")
@@ -166,11 +158,7 @@ extension DictationController {
                 self.enableWarmSessionBookkeeping()
                 self.transition(capture: .idle)
                 self.startKeyboardSessionLoop()
-                self.startRecording(
-                    keyboardJobID: jobID,
-                    styleOverride: handoff?.style,
-                    copyToPasteboard: false
-                )
+                self.startHandoffRecording(jobID: jobID, style: handoff?.style)
                 return
             }
 

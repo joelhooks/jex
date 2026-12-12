@@ -325,12 +325,6 @@ struct ContentView: View {
 
             stageBar
 
-            if let status = dictation.astraStatus {
-                Text(status.label)
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(HexTheme.textMuted)
-            }
-
             if hasTranscript {
                 transcriptCard
                     .transition(.opacity.combined(with: .scale(scale: 0.98)))
@@ -480,6 +474,7 @@ struct ContentView: View {
 
             Spacer()
 
+            if let status = dictation.astraStatus { AstraBadge(status: status, tint: HexTheme.textBase) }
             ZStack(alignment: .trailing) {
                 SetupStatusRow(stepsLeft: setupStepsLeft) {
                     showSetup = true
@@ -663,11 +658,6 @@ struct ContentView: View {
 
     private var transcriptCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let status = dictation.transcriptStatus {
-                Text(status.label)
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(HexTheme.textMuted)
-            }
             Text(dictation.transcript)
                 .font(.body)
                 .lineSpacing(3)
@@ -676,6 +666,7 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             HStack(spacing: 6) {
+                if let status = dictation.transcriptStatus { AstraBadge(status: status, tint: HexTheme.textBase) }
                 Spacer()
 
                 Button(dictation.copied ? String(localized: "Copied") : String(localized: "Copy")) {
@@ -751,6 +742,9 @@ struct ContentView: View {
 
                         Spacer()
 
+                        if let route = dictation.astraStatus {
+                            AstraBadge(status: route, tint: HexTheme.textBase)
+                        }
                         Button("Settings") {
                             openedFromKeyboard = false
                         }

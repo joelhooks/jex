@@ -74,7 +74,10 @@ each page's title lined up with its cards' leading edge. An iPhone (compact widt
 - **Labs** includes [Astra dictation](dictation.md#astra-dictation) under **Dictation**
   only when the build contains a relay endpoint. **Stream while speaking** appears
   after enabling Astra. Both switches start off and require separate confirmation.
-  Privacy shows the current audio route.
+  Astra becomes the preferred engine for eligible short recordings, including
+  auto-start and shortcuts. **Astra diagnostics** shows recent attempts, a
+  relay check and a local clear button. Privacy explains the audio route and
+  the content-free timing reports.
 - **Other Labs** include **Dictation** options such as Voice isolation and Clean up with Apple Intelligence,
   **Languages**: Hinglish (Hindi in Latin letters), Greeklish (Greek in Latin letters),
   Korean keyboard (두벌식), Swipe typing in more languages (on until turned off) and German spatial autocorrect

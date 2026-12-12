@@ -11,10 +11,11 @@ FluidAudio Parakeet V2 (iOS 18+, English), and `SFSpeechRecognizer` before
 iOS 26. The keyboard dictates by itself on iOS 26+ (in-keyboard dictation), or
 over the shared App Group in a warm session.
 Audio stays local by default. Personal builds can offer [Astra dictation](relay/README.md)
-in Labs. A second switch starts the upload while you speak. The [keyboard
-labels](docs/keyboard.md#where-dictation-ran) tell you when the upload starts
-and which engine returned the text. Jex removes each capture file after
-inference, cancellation, or failure.
+in Labs. Enabling it covers auto-start and shortcuts. A second switch starts
+the upload while you speak. Tap the [keyboard icon](docs/keyboard.md#where-dictation-ran)
+to check the route. **Labs → Astra diagnostics** shows the latest attempts
+and the same content-free timings that go to your private relay. Jex removes
+each capture file after inference, cancellation, or failure.
 
 This README is the map. Signing details live in [`Signing/README.md`](Signing/README.md), optional
 neural LM notes live in [`NeuralLM/README.md`](NeuralLM/README.md), and each area's spec lives in

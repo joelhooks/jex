@@ -1,6 +1,406 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "iOS supplied no field ID at start" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始时 iOS 未提供输入栏标识"
+          }
+        }
+      }
+    },
+    "Streaming was requested" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已请求边说边上传"
+          }
+        }
+      }
+    },
+    "Waiting for Astra" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待 Astra"
+          }
+        }
+      }
+    },
+    "Transcribed by Astra" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由 Astra 转写"
+          }
+        }
+      }
+    },
+    "Upload permission unconfirmed · On-device" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未确认上传权限 · 本机听写"
+          }
+        }
+      }
+    },
+    "Incognito · On-device" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐身模式 · 本机听写"
+          }
+        }
+      }
+    },
+    "Protected field · On-device" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "受保护的输入栏 · 本机听写"
+          }
+        }
+      }
+    },
+    "Field changed · On-device" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入栏已更改 · 本机听写"
+          }
+        }
+      }
+    },
+    "Upload interrupted · On-device" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上传中断 · 本机听写"
+          }
+        }
+      }
+    },
+    "Can’t reach relay · Check Tailscale" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接中继服务器 · 请检查 Tailscale"
+          }
+        }
+      }
+    },
+    "Relay timed out · On-device" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中继服务器超时 · 本机听写"
+          }
+        }
+      }
+    },
+    "Relay denied access · On-device" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中继服务器拒绝访问 · 本机听写"
+          }
+        }
+      }
+    },
+    "Relay busy · On-device" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中继服务器忙 · 本机听写"
+          }
+        }
+      }
+    },
+    "Under 0.3s · On-device" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不足 0.3 秒 · 本机听写"
+          }
+        }
+      }
+    },
+    "Incompatible audio · On-device" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音频格式不兼容 · 本机听写"
+          }
+        }
+      }
+    },
+    "Prefer Astra for short dictations, including auto-start. Tap the cloud or phone icon to see which engine ran." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "短听写优先使用 Astra，包括自动开始的听写。轻点云朵或手机图标可查看所用的引擎。"
+          }
+        }
+      }
+    },
+    "Dictations up to 30 seconds, including auto-start and shortcuts, go through your private server to OpenAI. Your proxy may log audio or text, even on failure. Jex shares timing and outcome with your server. Incognito stays on this iPhone." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最长 30 秒的听写（包括自动开始和快捷指令）会通过你的私人服务器发送给 OpenAI。即使失败，代理也可能记录音频或文本。Jex 会向服务器报告耗时和结果状态。隐身模式下仅在此 iPhone 上听写。"
+          }
+        }
+      }
+    },
+    "On in Labs. Short dictations, including auto-start and shortcuts, go through your private server to OpenAI. Incognito stays on this iPhone." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在实验室开启。短听写（包括自动开始和快捷指令）会通过你的私人服务器发送给 OpenAI。隐身模式下仅在此 iPhone 上听写。"
+          }
+        }
+      }
+    },
+    "Starts or finishes dictation and copies the text." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始或结束听写并复制文本。"
+          }
+        }
+      }
+    },
+    "Press once to record, again to transcribe and copy the text." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按一次录音，再按一次转写并复制文本。"
+          }
+        }
+      }
+    },
+    "Astra diagnostics" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Astra 诊断"
+          }
+        }
+      }
+    },
+    "Check relay" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查中继服务器"
+          }
+        }
+      }
+    },
+    "Checks the connection and phone access without sending audio." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查网络连接和手机访问权限，不发送音频。"
+          }
+        }
+      }
+    },
+    "No recent attempts" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有最近的尝试"
+          }
+        }
+      }
+    },
+    "Recent attempts" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近的尝试"
+          }
+        }
+      }
+    },
+    "Clear on this iPhone" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除此 iPhone 上的记录"
+          }
+        }
+      }
+    },
+    "Relay ready" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中继服务器已就绪"
+          }
+        }
+      }
+    },
+    "Check Tailscale and the phone allowlist, then try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查 Tailscale 和手机访问许可名单，然后重试。"
+          }
+        }
+      }
+    },
+    "No transcript" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无转写结果"
+          }
+        }
+      }
+    },
+    "Audio %lld ms · Decision %lld ms · Total after stop %lld ms" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "录音 %lld 毫秒 · 引擎决定 %lld 毫秒 · 停止后总耗时 %lld 毫秒"
+          }
+        }
+      }
+    },
+    "Jex app" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jex 应用"
+          }
+        }
+      }
+    },
+    "Shortcut" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "快捷指令"
+          }
+        }
+      }
+    },
+    "Keyboard auto-start" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "键盘自动开始"
+          }
+        }
+      }
+    },
+    "Warm mic" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "麦克风保温"
+          }
+        }
+      }
+    },
+    "Warm mic auto-start" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "麦克风保温自动开始"
+          }
+        }
+      }
+    },
+    "Opened Jex" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开了 Jex"
+          }
+        }
+      }
+    },
+    "Streamed" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "边说边上传"
+          }
+        }
+      }
+    },
+    "Sent after stop" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止后发送"
+          }
+        }
+      }
+    },
+    "No upload" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未上传"
+          }
+        }
+      }
+    },
+    "Jex keeps the last 20 eligible attempts here and sends the build, start method, upload mode, outcome and timings to your relay. Reports contain no audio, text, field IDs or app names. Clearing this list only affects this iPhone." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jex 会在此保留最近 20 条符合条件的尝试记录，并向中继服务器发送构建版本、启动方式、上传模式、结果状态和耗时。报告不包含音频、文本、输入栏标识或应用名称。清除此列表仅影响此 iPhone。"
+          }
+        }
+      }
+    },
     "Stream while speaking" : {
       "localizations" : {
         "zh-Hans" : {
@@ -91,26 +491,6 @@
         }
       }
     },
-    "Streaming" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在上传"
-          }
-        }
-      }
-    },
-    "On-device" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本机听写"
-          }
-        }
-      }
-    },
     "Astra unavailable · On-device" : {
       "localizations" : {
         "zh-Hans" : {
@@ -121,32 +501,12 @@
         }
       }
     },
-    "Local fallback" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已切换至本机"
-          }
-        }
-      }
-    },
     "Over 30s · On-device" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "超过 30 秒 · 本机听写"
-          }
-        }
-      }
-    },
-    "Local · over 30s" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本机 · 超过 30 秒"
           }
         }
       }
@@ -191,16 +551,6 @@
         }
       }
     },
-    "On in Labs. Short dictations go through your private server to OpenAI. Incognito keeps them on this iPhone." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已在实验室中开启。简短的听写录音会通过你的私人服务器发送给 OpenAI。隐身模式下仅在此 iPhone 上听写。"
-          }
-        }
-      }
-    },
     "Off in Labs. Dictation stays on this iPhone." : {
       "localizations" : {
         "zh-Hans" : {
@@ -221,32 +571,12 @@
         }
       }
     },
-    "Send short recordings through your private server to OpenAI. Verbatim marks pauses and laughter. Falls back to this iPhone." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "通过你的私人服务器将短录音发送给 OpenAI。逐字模式会标出停顿和笑声。失败时在此 iPhone 上听写。"
-          }
-        }
-      }
-    },
     "Send dictation audio to OpenAI?" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "将听写录音发送给 OpenAI？"
-          }
-        }
-      }
-    },
-    "Manual dictations up to 30 seconds go through your private server to OpenAI. Your proxy may save audio or transcripts in logs or temporary files, even if dictation fails. Incognito keeps audio on this iPhone." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "手动听写时，最长 30 秒的录音会通过你的私人服务器发送给 OpenAI。即使听写失败，代理也可能将录音或听写文本保存在日志或临时文件中。隐身模式下录音仅保留在此 iPhone 上。"
           }
         }
       }
@@ -3431,26 +3761,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在启动…"
-          }
-        }
-      }
-    },
-    "Starts or finishes on-device dictation and copies the text." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "开始或结束设备端听写，并拷贝文字。"
-          }
-        }
-      }
-    },
-    "Press once to record, again to transcribe on device and copy the text." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "按一下开始录音，再按一下在设备端转录并拷贝文字。"
           }
         }
       }

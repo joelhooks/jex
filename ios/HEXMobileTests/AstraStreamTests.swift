@@ -193,7 +193,7 @@ final class AstraStreamTests: XCTestCase {
         let committed = first + second + Data([1])
         XCTAssertEqual(received, committed + Data(SHA256.hash(data: committed)))
         XCTAssertEqual(calls, 1)
-        XCTAssertEqual(routes, [.streaming, .astra])
+        XCTAssertEqual(routes, [.streaming, .sending, .astra])
         XCTAssertEqual(result, "A lighthouse.")
     }
 
@@ -220,7 +220,7 @@ final class AstraStreamTests: XCTestCase {
             let result = try await lab.transcript(file: file, seconds: reason == 2 ? 30.1 : 0.5,
                 verbatim: false, stream: stream, status: { status = $0 }, allowed: { reason != 3 })
             XCTAssertNil(result)
-            XCTAssertEqual(status, reason == 2 ? .tooLong : .onDevice)
+            XCTAssertEqual(status, reason == 2 ? .tooLong : (reason == 1 ? .incognito : .onDevice))
             try await eventually { cancelled }
             XCTAssertEqual(calls, 1)
         }
@@ -237,12 +237,12 @@ final class AstraStreamTests: XCTestCase {
             throw URLError(.timedOut)
         }
         let stream = try XCTUnwrap(lab.startStream(file: file, allowed: { true }, status: { status = $0 }))
-        try await eventually { status == .unavailable }
-        XCTAssertEqual(stream.failure, .unavailable)
+        try await eventually { status == .timedOut }
+        XCTAssertEqual(stream.failure, .timedOut)
         let failure = try await lab.transcript(file: file, seconds: 0.5, verbatim: false,
             stream: stream, status: { status = $0 }, allowed: { true })
         XCTAssertNil(failure)
-        XCTAssertEqual(status, .unavailable)
+        XCTAssertEqual(status, .timedOut)
         XCTAssertEqual(calls, 1)
         lab.transport = { request in
             calls += 1
@@ -273,7 +273,7 @@ final class AstraStreamTests: XCTestCase {
         var finishing = false
         let parent = Task {
             try await lab.transcript(file: file, seconds: 0.5, verbatim: false, stream: stream,
-                                     status: { finishing = $0 == .astra }, allowed: { true })
+                                     status: { finishing = $0 == .sending }, allowed: { true })
         }
         try await eventually { finishing }
         parent.cancel()
@@ -296,7 +296,7 @@ final class AstraStreamTests: XCTestCase {
         model.applyBridgeState(hasFullAccess: true, snapshot: wire, isModelInstalled: true, style: .polished,
                                now: 101, animated: false)
         XCTAssertEqual(model.activeAstraStatus, .astra)
-        XCTAssertEqual(model.statusSlot, .message(AstraStatus.astra.label, isFailure: false))
+        XCTAssertEqual(model.statusSlot, .route(.astra))
         let payload = KeyboardResult(id: "test", transcript: "done", astraStatus: .onDevice)
         let result = try XCTUnwrap(KeyboardLocalCapturePhase.finished(jobID: "1", result: payload)
             .snapshot(now: 101, loudnessDB: -62))
@@ -304,32 +304,35 @@ final class AstraStreamTests: XCTestCase {
         model.showAstraResult(result.resultAstraStatus)
         model.applyBridgeState(hasFullAccess: true, snapshot: result, isModelInstalled: true, style: .polished,
                                now: 101, animated: false)
-        XCTAssertEqual(model.statusSlot, .message(AstraStatus.onDevice.label, isFailure: false))
+        XCTAssertEqual(model.statusSlot, .route(.onDevice))
         model.applyBridgeState(hasFullAccess: true, snapshot: KeyboardSnapshot(state: .recording, heartbeat: 101,
             expiresAt: 111, activeAstraStatus: .streaming), isModelInstalled: true, style: .polished, now: 101, animated: false)
         XCTAssertNil(model.astraResult)
         XCTAssertEqual(model.activeAstraStatus, .streaming)
     }
 
-    func testRecordingAndUndoLabelsUpdateInPlaceOnANarrowKeyboard() throws {
+    func testRecordingAndResultIconsAreAccessibleAndSeparateFromUndoOnANarrowKeyboard() throws {
         let panel = HexKeyRecordingPanel(loudness: { -62 })
         defer { panel.tearDown() }
         panel.frame = CGRect(x: 0, y: 0, width: 320, height: 44)
         let well = try XCTUnwrap(panel.scope.superview)
-        let label = try XCTUnwrap(well.subviews.compactMap { $0 as? UILabel }.first)
-        for route in [AstraStatus.afterStop, .streaming, .unavailable, .tooLong] {
+        let icon = try XCTUnwrap(well.subviews.compactMap { $0 as? AstraBadgeButton }.first)
+        for route in AstraStatus.allCases {
             panel.update(phase: .recording, status: route)
             panel.layoutIfNeeded()
-            XCTAssertFalse(label.isHidden)
-            XCTAssertEqual(label.text, route.shortLabel)
-            XCTAssertEqual(label.accessibilityLabel, route.label)
-            XCTAssertGreaterThan(label.bounds.width, 0)
-            XCTAssertGreaterThan(panel.scope.bounds.width, 0)
-            XCTAssertEqual(label.frame.maxX, panel.scope.frame.minX, accuracy: 0.01)
+            XCTAssertFalse(icon.isHidden)
+            XCTAssertNotNil(icon.image(for: .normal), route.symbol)
+            XCTAssertNil(icon.currentTitle)
+            XCTAssertEqual(icon.accessibilityLabel, route.label)
+            XCTAssertEqual(icon.menu?.title, route.label)
+            XCTAssertTrue(icon.showsMenuAsPrimaryAction)
+            XCTAssertGreaterThanOrEqual(icon.bounds.width, 38)
+            XCTAssertGreaterThan(panel.scope.bounds.width, 100)
+            XCTAssertEqual(icon.frame.maxX, panel.scope.frame.minX, accuracy: 0.01)
         }
         panel.update(phase: .recording)
         panel.layoutIfNeeded()
-        XCTAssertTrue(label.isHidden)
+        XCTAssertTrue(icon.isHidden)
         XCTAssertEqual(panel.scope.frame, well.bounds)
 
         let strip = KeyboardStripView(frame: CGRect(x: 0, y: 0, width: 264, height: 44))
@@ -338,14 +341,18 @@ final class AstraStreamTests: XCTestCase {
         strip.update(suggestions: [], showsUndo: true, statusText: nil, astraResult: .unavailable)
         strip.layoutIfNeeded()
         let chip = try XCTUnwrap(strip.subviews.compactMap { $0 as? UIButton }.first {
-            !$0.isHidden && $0.accessibilityValue == AstraStatus.unavailable.label
+            !$0.isHidden && $0.configuration?.title == String(localized: "Undo dictation")
         })
-        XCTAssertTrue(chip.configuration?.title?.contains(AstraStatus.unavailable.shortLabel) == true)
+        let badge = try XCTUnwrap(strip.subviews.compactMap { $0 as? AstraBadgeButton }.first)
+        XCTAssertEqual(badge.status, .unavailable)
+        XCTAssertFalse(badge.isHidden)
+        XCTAssertLessThanOrEqual(badge.frame.maxX, chip.frame.minX)
+        XCTAssertFalse(undone)
         XCTAssertLessThanOrEqual(chip.frame.maxX, strip.bounds.maxX)
         chip.sendActions(for: .touchUpInside)
         XCTAssertTrue(undone)
         strip.update(suggestions: [], showsUndo: true, statusText: nil)
         XCTAssertEqual(chip.configuration?.title, String(localized: "Undo dictation"))
-        XCTAssertNil(chip.accessibilityValue)
+        XCTAssertTrue(badge.isHidden)
     }
 }

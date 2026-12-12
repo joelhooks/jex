@@ -9,6 +9,7 @@ struct ExperimentsSettingsPage: View {
     @State private var revision = 0
     @State private var cleanupAvailability = AppleIntelligenceCleanupAvailability.current
     @State private var adaptiveTouchStatus = AdaptiveTouchStatus.sessionOnly
+    @State private var showingDiagnostics = false
     @State private var checkingAstra = false
     @State private var astraUnavailable = false
     @State private var confirmingAstra = false
@@ -129,7 +130,7 @@ struct ExperimentsSettingsPage: View {
             if AstraDictation.endpoint != nil {
                 SettingsToggleRow(
                     title: String(localized: "Astra dictation"),
-                    detail: checkingAstra ? String(localized: "Checking the private server…") : String(localized: "Send short recordings through your private server to OpenAI. Verbatim marks pauses and laughter. Falls back to this iPhone."),
+                    detail: checkingAstra ? String(localized: "Checking the private server…") : String(localized: "Prefer Astra for short dictations, including auto-start. Tap the cloud or phone icon to see which engine ran."),
                     isOn: toggleBinding({ AstraDictation().isEnabled }, { on in
                         if on { confirmingAstra = true } else { AstraDictation().isEnabled = false }
                     })
@@ -156,11 +157,17 @@ struct ExperimentsSettingsPage: View {
                     Button("Cancel", role: .cancel) {}
                     Button("Turn On") { checkingAstra = true }
                 } message: {
-                    Text("Manual dictations up to 30 seconds go through your private server to OpenAI. Your proxy may save audio or transcripts in logs or temporary files, even if dictation fails. Incognito keeps audio on this iPhone.")
+                    Text("Dictations up to 30 seconds, including auto-start and shortcuts, go through your private server to OpenAI. Your proxy may log audio or text, even on failure. Jex shares timing and outcome with your server. Incognito stays on this iPhone.")
                 }
                 SettingsDivider()
                 if astraEnabled {
                     streamRow
+                    SettingsDivider()
+                    Button { showingDiagnostics = true } label: {
+                        SettingsLinkLabel(title: String(localized: "Astra diagnostics"))
+                    }
+                    .buttonStyle(.plain)
+                    .sheet(isPresented: $showingDiagnostics) { AstraDiagnosticsView() }
                     SettingsDivider()
                 }
             }

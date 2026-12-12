@@ -813,12 +813,12 @@ struct KeyboardSurfaceView: View {
                 HexStatusDot(color: HexTheme.danger, size: 6.5)
                 KeyboardRecordingClockText(clock: model.clock, color: p.textBase)
                 if let status = model.activeAstraStatus {
-                    Text(status.shortLabel).font(.caption.weight(.medium))
-                        .foregroundStyle(p.textMuted).lineLimit(1).minimumScaleFactor(0.7)
+                    AstraBadge(status: status, tint: p.textBase)
                 }
             }
             .hexTrayReveal(slot == .recording, reduceMotion: reduceMotion, offsetY: 2)
 
+            if case .route(let status) = slot { AstraBadge(status: status, tint: p.textBase) }
             Group {
                 if let messageSlot {
                     HStack(spacing: 6) {

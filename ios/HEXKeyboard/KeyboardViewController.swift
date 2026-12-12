@@ -74,14 +74,13 @@ final class KeyboardViewController: UIInputViewController {
     /// its keys are up (and UIKit has named the field).
     private var autoStartPending = false
     private var autoStarting = false
-    private var astraWarmJob: (id: String, document: UUID)?
+    private var appearance = UUID()
+    private var astraWarmJob: (id: String, route: AstraKeyboardRoute)?
     private var lastStreamCheck: TimeInterval = 0
-    private var allowsAstra: Bool {
-        guard !autoStarting, isShown, AstraDictation().maySend else { return false }
-        return AstraDictation.permitsField(
-            fullAccess: hasFullAccess, secure: textDocumentProxy.isSecureTextEntry,
-            content: textDocumentProxy.textContentType, keyboard: textDocumentProxy.keyboardType
-        )
+    private var astraField: AstraField {
+        AstraField(appearance: appearance, document: currentDocument, visible: isShown && !isRetired,
+                   fullAccess: hasFullAccess, secure: textDocumentProxy.isSecureTextEntry,
+                   content: textDocumentProxy.textContentType, keyboard: textDocumentProxy.keyboardType)
     }
     private let switchGuess = KeyboardSwitchGuessStore()
     /// Notes when the field's app goes to the background, for `KeyboardSwitchGuess`; one per process.
@@ -164,6 +163,7 @@ final class KeyboardViewController: UIInputViewController {
         super.viewWillAppear(animated)
         reportFullAccess(force: true)
         isRetired = false
+        appearance = UUID()
         autoStartPending = true
         coldStartJobID = UUID().uuidString
         lastSettingsSyncAt = 0
@@ -382,6 +382,8 @@ final class KeyboardViewController: UIInputViewController {
 
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
+        if astraWarmJob?.route.permitted == true { astraWarmJob?.route.validate(astraField) }
+        localDictation.checkAstraField()
         if isShown || isRetired { Self.onScreen.moved(keyboardID, to: currentDocument) }
         updateKeyboardTraits()
         followTypingLogField()
@@ -665,6 +667,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func retireSupersededKeyboard() {
+        astraWarmJob = nil
         autoStartPending = false
         if dictationEdits.isTracking { dictationEdits.finish(nil) }
         TypingJournal.sharedIfEnabled()?.flush()
@@ -717,7 +720,7 @@ final class KeyboardViewController: UIInputViewController {
             let language = LanguageLearning.dictationCode(LanguageSettings().effectiveDictationLanguage)
             return TypingJournal.sharedIfEnabled()?.dictationCorrections(language: language) ?? []
         }
-        localDictation.allowsAstra = { [weak self] in self?.allowsAstra == true }
+        localDictation.astraField = { [weak self] in self?.astraField }
         localDictation.currentDocument = { [weak self] in self?.currentDocument }
         localDictation.liveText = viewModel.liveText
         localDictation.onPhaseChange = { [weak self] in
@@ -854,6 +857,9 @@ final class KeyboardViewController: UIInputViewController {
             let openedColdStart = url == self.viewModel.coldStartURL
             if openedColdStart, case .opensHex(let reason?) = self.viewModel.route {
                 KeyboardSelfDictation().recordHandedToHex(reason)
+            }
+            if openedColdStart, case .startRecording(let id, _, _) = KeyboardLaunchRequest(url: url) {
+                AstraDictation().prepareHandoff(job: id, field: self.astraField, now: Date().timeIntervalSince1970)
             }
             ContainingAppOpener.open(url, from: self)
             if openedColdStart {
@@ -1040,11 +1046,7 @@ final class KeyboardViewController: UIInputViewController {
         if let job = astraWarmJob, now - lastStreamCheck >= 0.2, appSnapshot.jobID == job.id,
            appSnapshot.state == .recording, AstraDictation().streamsAudio {
             lastStreamCheck = now
-            if job.document == currentDocument && allowsAstra {
-                bridge.confirmStream(jobID: job.id, at: now)
-            } else {
-                astraWarmJob = nil
-            }
+            if job.route.permitted && job.route.validate(astraField) { bridge.confirmStream(jobID: job.id, at: now) }
         }
         let snap = localSnapshot ?? appSnapshot
         if let timeline = warmStartTimeline, timeline.observe(snap, now: now) { warmStartTimeline = nil }
@@ -1363,7 +1365,7 @@ final class KeyboardViewController: UIInputViewController {
             self.localDictation.start(
                 in: self.view,
                 microphone: self.bridge.microphone,
-                pressedAt: self.takeHexKeyPress()
+                pressedAt: self.takeHexKeyPress(), automatic: self.autoStarting
             )
         } : nil
         viewModel.localDictationChanged(available: available, was: wasAvailable, reason: reason)
@@ -1456,8 +1458,10 @@ final class KeyboardViewController: UIInputViewController {
             now: now,
             animated: true
         )
-        astraWarmJob = allowsAstra ? currentDocument.map { (jobID, $0) } : nil
-        bridge.send(.start, jobID: jobID, style: viewModel.style, allowsAstra: astraWarmJob != nil, sentAt: now)
+        let route = AstraKeyboardRoute(field: astraField, warm: true, automatic: autoStarting)
+        astraWarmJob = (jobID, route)
+        bridge.send(.start, jobID: jobID, style: viewModel.style,
+                    allowsAstra: route.permitted, astraContext: route.context, sentAt: now)
     }
 
     private func stopWarmDictation() {
@@ -1469,9 +1473,11 @@ final class KeyboardViewController: UIInputViewController {
             now: now,
             animated: true
         )
-        let permitted = astraWarmJob?.id == jobID && astraWarmJob?.document == currentDocument && allowsAstra
+        let route = astraWarmJob?.id == jobID ? astraWarmJob?.route : nil
         astraWarmJob = nil
-        bridge.send(.stop, jobID: jobID, style: viewModel.style, allowsAstra: permitted, sentAt: now)
+        let allowed = route?.validate(astraField) ?? AstraDictation().stopHandoff(job: jobID, field: astraField, now: now)
+        bridge.send(.stop, jobID: jobID, style: viewModel.style, allowsAstra: allowed,
+                    astraContext: route?.context, sentAt: now)
     }
 
     private func cancelWarmDictation() {

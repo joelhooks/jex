@@ -85,6 +85,7 @@ final class KeyboardStripView: UIView {
 
     private let statusLabel = UILabel()
     private let undoChip = UIButton(type: .custom)
+    private let routeButton = AstraBadgeButton(type: .system)
     private let slotButtons: [SlotButton] = [SlotButton(), SlotButton(), SlotButton()]
     private var currentSuggestions: [KeyboardSuggestion] = []
     private var showsUndo = false
@@ -209,6 +210,8 @@ final class KeyboardStripView: UIView {
         clipboardHistoryButton.addTarget(self, action: #selector(handleOpenClipboardHistory), for: .touchUpInside)
         addSubview(clipboardHistoryButton)
         addSubview(undoChip)
+        routeButton.isHidden = true
+        addSubview(routeButton)
 
         var next = UIButton.Configuration.plain()
         next.image = UIImage(
@@ -274,14 +277,7 @@ final class KeyboardStripView: UIView {
         self.showsUndo = showsUndo
         if self.astraResult != astraResult {
             self.astraResult = astraResult
-            var chip = undoChip.configuration
-            let undo = String(localized: "Undo dictation")
-            chip?.title = astraResult.map { "\(undo) · \($0.shortLabel)" } ?? undo
-            chip?.titleLineBreakMode = .byTruncatingTail
-            undoChip.configuration = chip
-            undoChip.titleLabel?.adjustsFontSizeToFitWidth = astraResult != nil
-            undoChip.titleLabel?.minimumScaleFactor = 0.75
-            undoChip.accessibilityValue = astraResult?.label
+            routeButton.status = astraResult
         }
         self.statusText = statusText
         self.clipboard = clipboard
@@ -296,6 +292,7 @@ final class KeyboardStripView: UIView {
         if let noticeView { show(noticeView, notice != nil && !fullAccessHint) }
         let showsHint = fullAccessHint || notice != nil
         show(undoChip, showsUndo && !showsHint)
+        show(routeButton, showsUndo && !showsHint && astraResult != nil)
         let showsClipboard = showsClipboard
         var paste = pasteControl.configuration
         let pasteTitle = clipboard == .dictation ? String(localized: "Paste dictation") : String(localized: "Paste")
@@ -467,6 +464,7 @@ final class KeyboardStripView: UIView {
 
     private func applyPalette() {
         statusLabel.textColor = palette.textMuted
+        routeButton.tintColor = palette.stripText
         var paste = pasteControl.configuration
         paste?.baseForegroundColor = palette.stripText
         pasteControl.configuration = paste
@@ -502,9 +500,13 @@ final class KeyboardStripView: UIView {
         // On the keyboard's middle, as Paste and Next keyboard, kept inside the strip.
         let midX = barMidX ?? bounds.width / 2
         var chipSize = undoChip.sizeThatFits(CGSize(width: bounds.width, height: chipH))
-        if astraResult != nil { chipSize.width = min(bounds.width, chipSize.width) }
+        let iconWidth = astraResult == nil ? 0 : min(bounds.width * 0.25, 44)
+        chipSize.width = min(bounds.width - iconWidth, chipSize.width)
+        let groupWidth = iconWidth + chipSize.width
+        let x = max(0, min(bounds.width - groupWidth, midX - groupWidth / 2))
+        place(routeButton, CGRect(x: x, y: 0, width: iconWidth, height: bounds.height))
         place(undoChip, CGRect(
-            x: max(0, min(bounds.width - chipSize.width, midX - chipSize.width / 2)),
+            x: x + iconWidth,
             y: max(0, midY - chipH / 2),
             width: chipSize.width,
             height: chipH

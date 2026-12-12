@@ -25,13 +25,14 @@ What the simulator proves and what only a physical iPhone can.
   session on, and during in-keyboard dictation (WebKit's `videoChat` session,
   which Hex can't change), and compare.
 - **[Astra dictation](dictation.md#astra-dictation)** uses synthetic samples and
-  a test transport in `AstraDictationTests`, `AstraStreamTests` and
-  `DictationStateMachineTests`. They cover the separate opt-ins, sample order,
-  final digest, cancellation, permission changes, time limit, local fallback and
-  status in the app and keyboard. A physical phone is still needed to check its
-  Tailscale identity, upload timing during a real recording, and route labels
-  in a host app. Try a manual recording with streaming off, another with it on,
-  one in Incognito and one with the network disconnected.
+  a test transport in `AstraDictationTests`, `AstraRoutingTests`, `AstraStreamTests`
+  and `DictationStateMachineTests`. They cover auto-start, unnamed and changing
+  fields, shortcuts, handoff permits, sample order, commit digest, cancellation,
+  local fallback, icon hit targets and the bounded report schema. On an enrolled
+  phone, use **Settings › Labs › Astra diagnostics › Check relay**, then try a
+  tap and an auto-start with streaming off and on. Match each checked cloud to
+  a report and one inference. Confirm Incognito adds no report. Disconnect
+  Tailscale and confirm local text, a slashed cloud and a local failure record.
 - **Live words (In bar and Into field):** `LiveDictationTests` cover how results become the
   words shown, the defaults, the end of a long dictation, and Into field's
   typing, revising, taking back, stopping when the field changes or an app reports no text,

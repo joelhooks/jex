@@ -8,8 +8,8 @@ with a shared App Group. You can skip the Gboard model entirely.
 ## What happens to a recording
 
 1. Jex captures audio on the phone. By default it recognizes speech locally.
-   When you enable Astra, short recordings you start manually can use the
-   [relay](relay.mjs). The relay checks the phone’s Tailscale StableID and
+   Enabling Astra makes your [relay](relay.mjs) the first choice for short
+   recordings, including keyboard auto-start, Shortcuts and the Action Button. The relay checks the phone’s Tailscale StableID and
    owner login on every request.
 2. With **Astra dictation** on, Jex sends the finished samples and style
    over HTTPS on Tailscale after you stop. **Stream while speaking** is a
@@ -31,12 +31,19 @@ with a shared App Group. You can skip the Gboard model entirely.
    If you lose connectivity, hit a limit or get an empty result, Jex runs
    its local speech engine. A failed request can still have sent audio.
 
-The keyboard requires Full Access and the same identified field at start
-and stop. During a warm session, the keyboard confirms the job and field
-after each batch of samples is read in the app. A missing confirmation
-stops the upload. Incognito, sensitive fields, automatic starts, cold
-handoffs, shortcuts, recovery and recordings over 30 seconds use local
-recognition. Jex sends no keyboard context, vocabulary or partial text.
+The keyboard requires Full Access and a visible, ordinary text field at
+start and stop. If iOS omits the field ID, the same keyboard must remain
+visible with unchanged field traits. Once iOS supplies an ID it must match.
+During a warm session, the keyboard confirms the job and field after
+each batch of samples is read in the app. If confirmation stalls before
+any upload, Jex can send one clip on a permitted stop. Once an upload has
+started it cannot retry. Incognito, protected fields, recovery and clips
+over 30 seconds use local recognition. Jex sends no keyboard context,
+vocabulary or partial text.
+
+A keyboard tap that opens Jex can hand off a named field via a fresh,
+single-use App Group permit. Only a stop in the foreground app or the
+same field can send that recording. A URL alone cannot authorize an upload.
 
 On iOS 26 and later, **Settings → Dictation → Live words → In bar** can
 show a local preview when the keyboard records with a supported language
@@ -164,21 +171,55 @@ hidden if the file is missing or the endpoint is invalid.
 1. Keep Tailscale connected. Turn on **Settings → Labs → Dictation →
    Astra dictation** in Jex and confirm. The switch stays off if the
    phone cannot complete a fresh readiness check.
-2. Manually start a short recording in a normal text field. Expect
-   **Astra on stop**. Tap Done. Look for **Astra** beside **Undo dictation**
-   or in the dictation bar for four seconds. The app also shows the engine
-   with its transcript. Try Verbatim with a pause. Usage carries
+2. Tap the mic or use auto-start in a normal text field. Look for a cloud
+   outline. Tap Done. A cloud with a checkmark beside **Undo dictation**
+   or in the dictation bar means Astra supplied the transcript. The icon
+   stays for four seconds. Tap it for details. Try Verbatim with a pause.
+   Usage carries
    `X-Cliproxy-Agent: name=jex/dictation,row=dictation,role=relay`.
 3. Turn on **Stream while speaking** below Astra in Labs and confirm. Jex
    checks that the relay supports streaming. Older relays still support
    dictating after stop. With an updated relay, speak for several seconds
-   and watch for **Streaming**. Try cancelling mid-recording and check
+   and watch for a cloud with an up arrow. Try cancelling mid-recording and check
    that no model call was made.
-4. Enable Incognito and expect **On-device**. Turn Incognito off,
-   disconnect Tailscale and repeat. **Local fallback** means the phone
-   recovered from a failed request. Turn off Astra to clear both choices
-   and keep future dictations local. Removing the plist and regenerating
-   the project hides both switches in your next build.
+4. Enable Incognito and expect a phone icon and no diagnostic report.
+   Turn Incognito off, disconnect Tailscale and repeat. A slashed cloud
+   means local recognition took over after a failed remote attempt.
+   Turn off Astra to clear both choices and local reports. Removing the
+   plist and regenerating the project hides both switches in your next build.
+
+### Check an attempt
+
+**Settings → Labs → Astra diagnostics → Check relay** tests your device's
+access with a GET. It sends no audio and consumes no inference quota.
+Only a completed dictation with a checked cloud confirms model access.
+
+Each eligible attempt gets a new random number. The phone keeps the last
+20 reports, including connection failures, so you can check what happened
+even when the relay heard nothing. To compare one against the relay, run
+this on the server and look for the same number in `metadata.attempt`.
+
+```sh
+journalctl -u jex-dictation.service --since "15 min ago" -o cat | grep '^jex.dictation '
+```
+
+- `jex.dictation.relay` shows the HTTP outcome, identity check, upload and
+  upstream times. A streamed upload overlaps the recording.
+- `jex.dictation.phone` shows the build, how recording started, whether iOS
+  supplied a field ID, upload mode, HTTP status, final engine or reason for
+  fallback and whether a result was produced. `audioMs` is clip length.
+  `decisionMs` and `resultMs` measure from stop to the engine decision and
+  to the final text respectively. HTTP 0 means there was no known response.
+
+The phone sends a best-effort JSON report to `POST /v1/dictate/metrics` on
+the same private relay. The relay checks phone and owner, rejects unknown
+fields and free-form strings, limits reports to 512 bytes and 12 per
+minute, and uses a separate slot. A report never invokes the model. The
+journal receives at most 48 events per minute and uses the host's retention.
+Clearing the phone leaves the server journal alone. No report contains
+audio, text, field IDs, network or device identifiers, or app names.
+A disconnected phone may have only a local record. Previously received
+uploads, including cancelled streams, can still have a relay timing event.
 
 ## 4. Implement another client
 

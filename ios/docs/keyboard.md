@@ -35,18 +35,25 @@ bar has no such menu: its styles and languages are trays of chips.
 
 ## Where dictation ran
 
-With [Astra dictation](dictation.md#astra-dictation) on, tap the mic yourself
-in a normal text field. **Astra on stop** means the recording is eligible.
-**Streaming** means Jex started uploading to your private relay. Any words
-you see while speaking come from the iPhone. For a preview on supported
-in-keyboard recordings, choose **Settings › Dictation › Live words › In bar**.
+Turn on [Astra dictation](dictation.md#astra-dictation) once to prefer it for
+ordinary text fields, including **Auto-start** and warm sessions. Tap the icon
+beside the waveform or clock for the current route or the reason for fallback.
 
-After insertion the dictation bar shows the result for four seconds. The full
-keyboard puts it next to **Undo dictation** for the same interval. **Astra**
-means the remote transcript was used. **On-device** means Jex chose local
-recognition, including for auto-start. **Local fallback** means the remote
-attempt failed. Recordings over 30 seconds also finish locally. The app shows
-the route with the transcript. No typing logs are needed for any of these labels.
+| Icon | Meaning |
+| --- | --- |
+| Cloud outline | Jex plans to send the recording when you stop. |
+| Cloud with up arrow | Audio is uploading to your private relay as you speak. |
+| Filled cloud | Jex is waiting for Astra. |
+| Cloud with a checkmark | Astra supplied the transcript. |
+| Phone | The iPhone handled recognition. Tap for the reason, such as Incognito or the 30-second limit. |
+| Slashed cloud | A remote attempt failed. The phone took over. |
+
+The result stays for four seconds in the dictation bar or next to **Undo
+dictation**. The icon and Undo have separate tap targets. VoiceOver reads the
+outcome. Any live preview comes from the iPhone. To see one on supported
+in-keyboard recordings, choose **Settings › Dictation › Live words › In bar**.
+Open **Settings › Labs › Astra diagnostics** for recent timings or to check
+the relay without recording. Typing logs can stay off.
 
 ## Auto-start
 

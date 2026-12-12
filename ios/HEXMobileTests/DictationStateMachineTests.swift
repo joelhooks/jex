@@ -151,7 +151,7 @@ final class DictationStateMachineTests: XCTestCase {
         try await finishSample()
         XCTAssertTrue(controller.transcript.lowercased().contains("verified"))
         XCTAssertEqual(requests, 2)
-        XCTAssertEqual(controller.transcriptStatus, .unavailable)
+        XCTAssertEqual(controller.transcriptStatus, .timedOut)
         for (start, stop) in [(true, false), (false, true), (true, true)] {
             let job = UUID().uuidString
             bridge.send(.start, jobID: job, allowsAstra: start)
@@ -162,6 +162,73 @@ final class DictationStateMachineTests: XCTestCase {
         }
         XCTAssertEqual(requests, 3)
         controller.endWarmSession()
+    }
+
+    func testAstraShortcutAndTrustedHandoffUseTheLabButAURLCannotAuthorizeSpeech() async throws {
+        let audio = StateTestAudioManager()
+        let local = StateTestTranscriber()
+        let bridge = KeyboardBridge(defaults: defaults)
+        var lab = AstraDictation(defaults: defaults, relay: URL(string: "https://relay.example.ts.net/v1/dictate"))
+        lab.isEnabled = true
+        var requests = 0
+        lab.transport = { request in
+            XCTAssertEqual(request.httpBody?.count, 32000)
+            XCTAssertNotNil(request.value(forHTTPHeaderField: "X-Jex-Attempt"))
+            requests += 1
+            return Data(#"{"text":"lighthouse"}"#.utf8)
+        }
+        let controller = DictationController(
+            audio: audio, keyboardBridge: bridge, astra: lab, transcriber: local,
+            transcriberFactory: { local }, autoPrepareOnInit: false
+        )
+        defer { controller.endWarmSession() }
+        func waitFor(_ phase: DictationController.Phase) async throws {
+            for _ in 0..<100 {
+                if controller.phase == phase { return }
+                try await settle()
+            }
+            XCTFail("Did not reach expected phase")
+        }
+        func writeSample() async throws {
+            try await waitFor(.recording)
+            let url = try XCTUnwrap(audio.createdCaptures.last?.url)
+            let writer = try KeyboardPCMFile(url: url, inputSampleRate: 16_000)
+            writer.append(Data(repeating: 7, count: 32_000))
+            try writer.finish()
+        }
+        controller.prepareModel()
+        try await waitFor(.ready)
+        _ = await controller.performSystemCommand(.toggleDictation)
+        try await writeSample()
+        XCTAssertEqual(controller.astraStatus, .afterStop)
+        _ = await controller.performSystemCommand(.toggleDictation)
+        try await waitFor(.ready)
+        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(controller.transcriptStatus, .astra)
+        XCTAssertEqual(lab.recent.first?.report.source, .shortcut)
+
+        let document = UUID()
+        let field = AstraField(appearance: UUID(), document: document, visible: true, fullAccess: true,
+                               secure: false, content: nil, keyboard: .default, lab: lab)
+        lab.streamsAudio = true
+        for permitted in [false, true] {
+            let job = UUID().uuidString
+            let now = Date().timeIntervalSince1970
+            if permitted { lab.prepareHandoff(job: job, field: field, now: now) }
+            controller.handleKeyboardLaunch(.startRecording(jobID: job, requestedAt: now, style: .polished))
+            try await writeSample()
+            XCTAssertEqual(controller.astraStatus, permitted ? .afterStop : .onDevice)
+            try await Task.sleep(for: .milliseconds(300))
+            XCTAssertEqual(requests, 1)
+            let allowed = lab.stopHandoff(job: job, field: field, now: Date().timeIntervalSince1970)
+            XCTAssertEqual(allowed, permitted)
+            bridge.send(.stop, jobID: job, allowsAstra: allowed)
+            controller.processPendingKeyboardCommandForTesting()
+            try await waitFor(.ready)
+            XCTAssertEqual(controller.transcriptStatus, permitted ? .astra : .onDevice)
+        }
+        XCTAssertEqual(requests, 2)
+        XCTAssertEqual(lab.recent.map(\.report.source), [.handoff, .shortcut])
     }
 
     func testAstraWarmStreamRequiresFreshKeyboardPermissionAndStopsAtLimit() async throws {

@@ -523,6 +523,7 @@ final class DictationController {
         let hadKeyboardJob = capture.keyboardJobID != nil
         if case .recording(let session) = capture {
             stopMetering()
+            if session.astraContext.source == .handoff { astra.clearHandoff() }
             session.stream?.cancel()
             session.capture.stop()
             try? fileManager.removeItem(at: session.capture.url)
@@ -580,6 +581,7 @@ final class DictationController {
             jobGeneration &+= 1
             transition(capture: .idle)
             stopMetering()
+            if session.astraContext.source == .handoff { astra.clearHandoff() }
             session.stream?.cancel()
             session.capture.stop()
             try? fileManager.removeItem(at: session.capture.url)
@@ -613,10 +615,18 @@ final class DictationController {
 
     // MARK: - Capture & Generation-Scoped Transcription
 
+    func startHandoffRecording(jobID: String, style: DictationStyle?) {
+        let allowed = astra.startHandoff(job: jobID, now: now())
+        startRecording(keyboardJobID: jobID, styleOverride: style, allowsAstra: allowed,
+                       astraContext: AstraContext(source: .handoff, namedField: allowed ? true : nil,
+                                                  block: allowed ? nil : .onDevice))
+    }
+
     func startRecording(
         keyboardJobID: String? = nil,
         styleOverride: DictationStyle? = nil,
         allowsAstra: Bool = false,
+        astraContext: AstraContext? = nil,
         copyToPasteboard: Bool = false
     ) {
         guard !capture.isRecording else { return }
@@ -635,7 +645,8 @@ final class DictationController {
         transcriptionTask = nil
         let effectiveStyle = styleOverride ?? style
         let usesCleanup = cleanupSettings.isEnabled
-        let startedWithAstra = allowsAstra && astra.maySend
+        let context = astraContext ?? AstraContext(source: keyboardJobID == nil ? .app : .warm)
+        let startedWithAstra = allowsAstra && context.block == nil && astra.maySend
         let language = transcriptionLanguageID
         let activeEngine = engine
         let preferences = DictationPipeline.Preferences.current(
@@ -662,7 +673,7 @@ final class DictationController {
             modelState = .ready
         }
         transition(capture: .opening(generation: captureGeneration, keyboardJobID: keyboardJobID))
-        astraStatus = astra.recordingStatus(eligible: startedWithAstra)
+        astraStatus = astra.recordingStatus(eligible: startedWithAstra, block: context.block)
         copied = false
         if keyboardJobID != nil {
             publishKeyboardSnapshot()
@@ -701,8 +712,10 @@ final class DictationController {
                 }
 
                 let startedAt = now()
-                let stream = startedWithAstra ? astra.startStream(
-                    file: captureURL,
+                let attempt = startedWithAstra ? AstraAttempt(lab: astra, context: context) : nil
+                // A cold handoff can only upload once an explicit stop confirms it.
+                let stream = startedWithAstra && context.source != .handoff ? astra.startStream(
+                    file: captureURL, attempt: attempt,
                     allowed: { [weak self] in self?.jobGeneration == captureGeneration },
                     confirmed: { [weak self] readAt in
                         guard let keyboardJobID else { return true }
@@ -722,6 +735,8 @@ final class DictationController {
                     preferences: preferences,
                     usesCleanup: usesCleanup,
                     allowsAstra: startedWithAstra,
+                    astraContext: context,
+                    attempt: attempt,
                     stream: stream,
                     engine: activeEngine,
                     sharesHeard: sharesHeard,
@@ -759,12 +774,17 @@ final class DictationController {
     }
 
     func finishFromApp() {
-        finishRecording(allowsAstra: capture.keyboardJobID == nil)
+        if case .recording(let session) = capture, session.astraContext.source == .handoff, !isInBackground {
+            finishRecording(allowsAstra: session.allowsAstra)
+        } else {
+            finishRecording(allowsAstra: capture.keyboardJobID == nil)
+        }
     }
 
-    func finishRecording(allowsAstra: Bool = false) {
+    func finishRecording(allowsAstra: Bool = false, astraBlock: AstraStatus? = nil) {
         guard case .recording(let session) = capture else { return }
 
+        if session.astraContext.source == .handoff { astra.clearHandoff() }
         stopMetering()
         let finalDuration = max(recordingDuration, session.capture.currentTime)
         session.stream?.freeze()
@@ -817,13 +837,15 @@ final class DictationController {
             do {
                 let remote = try await astra.transcript(
                     file: captureURL, seconds: finalDuration, verbatim: session.preferences.style == .verbatim,
-                    stream: session.stream,
+                    stream: session.stream, attempt: session.attempt,
+                    block: { astraBlock ?? session.astraContext.block },
                     status: { status in
                         guard let self, self.jobGeneration == captureGeneration, self.astraStatus != nil else { return }
                         self.astraStatus = status
                         self.publishKeyboardSnapshot()
                     },
-                    allowed: { session.allowsAstra && allowsAstra && self?.jobGeneration == captureGeneration }
+                    allowed: { session.allowsAstra && allowsAstra && astraBlock == nil
+                        && self?.jobGeneration == captureGeneration }
                 )
                 let rawText: String
                 if let remote {
@@ -865,6 +887,7 @@ final class DictationController {
                 self.recordingDuration = 0
                 self.transcript = formatted
                 self.transcriptStatus = self.astraStatus
+                session.attempt?.finish(completed: !formatted.isEmpty)
                 if keyboardJobID == nil && !formatted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     self.keyboardBridge.recordSuccessfulDictation()
                     if ClipboardHistorySettings().isEnabled {
@@ -920,6 +943,7 @@ final class DictationController {
                 }
                 self.recordingDuration = 0
                 self.liveActivity.endImmediately()
+                session.attempt?.finish(completed: false)
                 // Nothing was said: end quietly, as a capture too short to hold a word does.
                 if EmptyCapture.endsQuietly(error) {
                     self.setKeyboardMessage(nil)
@@ -1107,7 +1131,7 @@ final class DictationController {
             startRecording(
                 keyboardJobID: command.jobID,
                 styleOverride: command.style,
-                allowsAstra: command.allowsAstra == true,
+                allowsAstra: command.allowsAstra == true, astraContext: command.astraContext,
                 copyToPasteboard: false
             )
         case .stop:
@@ -1116,7 +1140,7 @@ final class DictationController {
                 return
             }
             guard capture.isRecording, capture.keyboardJobID == command.jobID else { return }
-            finishRecording(allowsAstra: command.allowsAstra == true)
+            finishRecording(allowsAstra: command.allowsAstra == true, astraBlock: command.astraContext?.block)
         case .cancel:
             if case .opening(_, let jobID) = capture, jobID == command.jobID {
                 cancelCurrentJob()
@@ -1333,11 +1357,11 @@ final class DictationController {
         }
     }
 
-    private func performSystemCommand(_ command: HexSystemCommand) async -> String? {
+    func performSystemCommand(_ command: HexSystemCommand) async -> String? {
         switch command {
         case .toggleDictation:
             if phase == .recording {
-                finishRecording()
+                finishFromApp()
                 if let task = transcriptionTask {
                     await task.value
                 }
@@ -1351,12 +1375,12 @@ final class DictationController {
                 try? await waitUntilReady(timeoutSeconds: 10)
             }
             guard phase == .ready else { return nil }
-            startRecording(copyToPasteboard: true)
+            startRecording(allowsAstra: true, astraContext: AstraContext(source: .shortcut), copyToPasteboard: true)
             return ""
 
         case .stopDictation:
             guard phase == .recording else { return transcript }
-            finishRecording()
+            finishFromApp()
             if let task = transcriptionTask {
                 await task.value
             }
