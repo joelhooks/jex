@@ -1,9 +1,22 @@
 import Foundation
 
+/// Returned by the relay and displayed locally. These counts stay out of
+/// the phone report because the relay already measured them.
+nonisolated struct AstraPhraseStats: Codable, Equatable, Sendable {
+    let early: Int
+    let calls: Int
+    let overlapMs: Int
+
+    var isValid: Bool {
+        (0...2).contains(early) && (1...3).contains(calls)
+            && (early...early + 1).contains(calls) && (0...35_000).contains(overlapMs)
+    }
+}
+
 /// The complete diagnostics schema. No field ID, input, device identity,
 /// error description, headers or URLs. The random number belongs to one clip.
 nonisolated struct AstraReport: Codable, Equatable, Sendable {
-    enum Mode: String, Codable, Sendable { case none, clip, stream }
+    enum Mode: String, Codable, Sendable { case none, clip, stream, phrases }
     let attempt: UInt32
     let build: Int
     let source: AstraContext.Source
@@ -29,6 +42,7 @@ final class AstraAttempt {
     private let lab: AstraDictation
     private let wantsStream: Bool
     private var mode = AstraReport.Mode.none
+    private var phraseStats: AstraPhraseStats?
     private var http = 0
     private var stoppedAt: TimeInterval?
     private var audioMs = 0
@@ -46,7 +60,11 @@ final class AstraAttempt {
     func send(_ request: URLRequest) async throws -> Data {
         var request = request
         request.setValue(String(attempt), forHTTPHeaderField: "X-Jex-Attempt")
-        mode = request.httpBodyStream == nil ? .clip : .stream
+        if request.value(forHTTPHeaderField: "X-Jex-Stream") == AstraUpload.phraseVersion {
+            mode = .phrases
+        } else {
+            mode = request.httpBodyStream == nil ? .clip : .stream
+        }
         do {
             let data = try await lab.transport(request)
             http = 200
@@ -55,6 +73,11 @@ final class AstraAttempt {
             http = (error as? AstraHTTPError)?.status ?? 0
             throw error
         }
+    }
+
+    func received(_ stats: AstraPhraseStats) {
+        guard mode == .phrases, stats.isValid else { return }
+        phraseStats = stats
     }
 
     func stop(seconds: Double) {
@@ -91,7 +114,7 @@ final class AstraAttempt {
                                source: context.source, namedField: context.namedField,
                                wantsStream: wantsStream, mode: mode, outcome: outcome,
                                http: http, audioMs: audioMs, decisionMs: decisionMs,
-                               resultMs: elapsed, completed: completed))
+                               resultMs: elapsed, completed: completed), phrases: phraseStats)
     }
 }
 
@@ -102,6 +125,7 @@ extension AstraDictation {
     struct Recent: Codable, Identifiable {
         let at: Date
         let report: AstraReport
+        let phrases: AstraPhraseStats?
         var id: UInt32 { report.attempt }
     }
 
@@ -115,9 +139,9 @@ extension AstraDictation {
         defaults?.removeObject(forKey: Self.reportKey)
     }
 
-    func record(_ report: AstraReport) {
+    func record(_ report: AstraReport, phrases: AstraPhraseStats? = nil) {
         guard maySend, let relay, let defaults else { return }
-        let records = [Recent(at: Date(), report: report)] + recent.prefix(Self.reportLimit - 1)
+        let records = [Recent(at: Date(), report: report, phrases: phrases)] + recent.prefix(Self.reportLimit - 1)
         if let data = try? JSONEncoder().encode(records) { defaults.set(data, forKey: Self.reportKey) }
         guard let reportTransport, let body = try? JSONEncoder().encode(report) else { return }
         var request = URLRequest(url: relay.appendingPathComponent("metrics"))

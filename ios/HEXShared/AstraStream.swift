@@ -56,6 +56,7 @@ actor AstraPCMReader {
 
 @MainActor
 final class AstraStream {
+    let mode: AstraUpload.Mode
     private let reader: AstraPCMReader
     private let url: URL
     private let send: @MainActor (URLRequest) async throws -> Data
@@ -65,9 +66,10 @@ final class AstraStream {
     private var stopped = false
     private var isSending = false
 
-    init(file: URL, url: URL, send: @escaping @MainActor (URLRequest) async throws -> Data) {
+    init(file: URL, url: URL, mode: AstraUpload.Mode, send: @escaping @MainActor (URLRequest) async throws -> Data) {
         reader = AstraPCMReader(file)
         self.url = url
+        self.mode = mode
         self.send = send
     }
 
@@ -108,7 +110,7 @@ final class AstraStream {
                     guard allowed() else { return self.abort(.onDevice, status) }
                     if self.upload == nil {
                         let send = self.send
-                        self.upload = AstraUpload(url: self.url) { [weak self] request in
+                        self.upload = AstraUpload(url: self.url, mode: self.mode) { [weak self] request in
                             // A relay can reject a request while we're still recording.
                             // Stop reading the WAV immediately, even if the pipe has room.
                             do {
@@ -125,7 +127,7 @@ final class AstraStream {
                     try upload.append(bytes)
                     if !self.isSending, upload.written > 0 {
                         self.isSending = true
-                        status(.streaming)
+                        status(self.mode == .onStop ? .streaming : .phrases)
                     }
                 } catch {
                     if !Task.isCancelled { self?.abort(.unavailable, status) }
@@ -141,6 +143,13 @@ final class AstraStream {
         stopped = true
         polling?.cancel()
         polling = nil
+    }
+
+    // A user can switch styles on the recording panel. Never combine parts
+    // that used different upstream prompts or replay them to change the style.
+    func styleChanged(verbatim: Bool, status: (AstraStatus) -> Void) {
+        guard !stopped, !mode.accepts(verbatim: verbatim) else { return }
+        abort(.interrupted, status)
     }
 
     func cancel() {

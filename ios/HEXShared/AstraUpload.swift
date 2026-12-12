@@ -6,6 +6,20 @@ import Foundation
 @MainActor
 final class AstraUpload {
     static let version = "pcm16-v1"
+    static let phraseVersion = "pcm16-phrases-v1"
+
+    // The ordinary protocol defers style selection and all inference to
+    // stop. Only a separate, explicit mode may send speech to Astra sooner.
+    enum Mode: Equatable {
+        case onStop
+        case phrases(verbatim: Bool)
+
+        func accepts(verbatim: Bool) -> Bool {
+            self == .onStop || self == .phrases(verbatim: verbatim)
+        }
+    }
+
+    private let mode: Mode
     static let maximumBytes = 960_000
     static let minimumBytes = 9_600
     private let output: OutputStream
@@ -13,16 +27,23 @@ final class AstraUpload {
     private(set) var written = 0
     private var closed = false
 
-    init?(url: URL, send: @escaping @MainActor (URLRequest) async throws -> Data) {
+    init?(url: URL, mode: Mode = .onStop, send: @escaping @MainActor (URLRequest) async throws -> Data) {
         var input: InputStream?
         var output: OutputStream?
         Stream.getBoundStreams(withBufferSize: 65_536, inputStream: &input, outputStream: &output)
         guard let input, let output else { return nil }
+        self.mode = mode
         self.output = output
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-        request.setValue(Self.version, forHTTPHeaderField: "X-Jex-Stream")
+        switch mode {
+        case .onStop:
+            request.setValue(Self.version, forHTTPHeaderField: "X-Jex-Stream")
+        case .phrases(let verbatim):
+            request.setValue(Self.phraseVersion, forHTTPHeaderField: "X-Jex-Stream")
+            request.setValue(verbatim ? "verbatim" : "plain", forHTTPHeaderField: "X-Jex-Style")
+        }
         request.httpBodyStream = input
         output.open()
         response = Task { try await send(request) }
@@ -66,7 +87,7 @@ final class AstraUpload {
     /// finalized samples. A missing, repeated or changed prefix fails closed.
     func finish(pcm: Data, verbatim: Bool, allowed: () -> Bool) async throws -> Data {
         defer { cancel() }
-        guard !closed, (Self.minimumBytes...Self.maximumBytes).contains(pcm.count),
+        guard !closed, mode.accepts(verbatim: verbatim), (Self.minimumBytes...Self.maximumBytes).contains(pcm.count),
               pcm.count.isMultiple(of: 2), written <= pcm.count else { throw URLError(.badServerResponse) }
         var digest = SHA256()
         digest.update(data: pcm)

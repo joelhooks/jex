@@ -12,7 +12,9 @@ iOS 26. The keyboard dictates by itself on iOS 26+ (in-keyboard dictation), or
 over the shared App Group in a warm session.
 Audio stays local by default. Personal builds can offer [Astra dictation](relay/README.md)
 in Labs. Enabling it covers auto-start and shortcuts. A second switch starts
-the upload while you speak. Tap the [keyboard icon](docs/keyboard.md#where-dictation-ran)
+the upload while you speak. **Transcribe during pauses** separately allows
+the relay to send phrases to OpenAI before Stop. Cancelled recordings may
+already have reached the model. Tap the [keyboard icon](docs/keyboard.md#where-dictation-ran)
 to check the route. **Labs → Astra diagnostics** shows the latest attempts
 and the same content-free timings that go to your private relay. Jex removes
 each capture file after inference, cancellation, or failure.

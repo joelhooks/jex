@@ -10,6 +10,7 @@ import { handler } from './relay.mjs'
 
 const scratch = mkdtempSync(join(tmpdir(), 'jex-stream-'))
 const program = join(scratch, 'check-stream')
+const parts = []
 let calls = 0
 let bytes = 0
 let client
@@ -17,6 +18,11 @@ const receive = handler(
   { enabled: true, nodes: new Set(['fixture']), login: 'test' },
   async () => ({ Node: { StableID: 'fixture' }, UserProfile: { LoginName: 'test' } }),
   async (_, audio, style) => {
+    if (style === 'plain') {
+      parts.push(Buffer.from(audio))
+      if (parts.length === 1) client.stdin.write('phrase\n')
+      return parts.length === 1 ? 'First.' : 'Last.'
+    }
     calls++
     const blocks = Array.from({ length: 6 }, (_, i) => Buffer.alloc(16_384, i + 1))
     assert.deepEqual(audio, Buffer.concat([...blocks, Buffer.alloc(256, 7)]))
@@ -32,8 +38,9 @@ const server = createServer((req, res) => {
     socket: { remoteAddress: '100.64.0.2' }, destroy: () => req.destroy(),
     async *[Symbol.asyncIterator]() {
       for await (const block of req) {
-        bytes += block.length
         yield block
+        if (req.headers['x-jex-stream'] !== 'pcm16-v1') continue
+        bytes += block.length
         if (bytes % 16_384 === 0) {
           assert.equal(calls, 0)
           client.stdin.write(bytes + '\n')
@@ -55,6 +62,11 @@ try {
   assert.equal(bytes, 6 * 16_384 + 256 + 33)
   assert.equal(calls, 1)
   console.log('PASS six blocks arrived before stop, final samples and style matched, one inference')
+  assert.equal(parts.length, 2)
+  assert.deepEqual(Buffer.concat(parts), Buffer.concat([
+    Buffer.alloc(32_000, 7), Buffer.alloc(22_400), Buffer.alloc(16_000, 19)
+  ]))
+  console.log('PASS early phrase before stop, tail after stop, byte-for-byte PCM, one ordered result')
 } finally {
   server.close()
   server.closeAllConnections()

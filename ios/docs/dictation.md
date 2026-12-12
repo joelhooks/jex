@@ -59,7 +59,7 @@ Turning it on prefers Astra for clips from 0.3 to 30 seconds in the app,
 the keyboard, keyboard auto-start, warm sessions, Shortcuts and the Action
 Button. Jex keeps the local recognizer ready for fallback. The [route
 icon](keyboard.md#where-dictation-ran) shows which engine supplied the words.
-There are two ways to send the same mono 16 kHz PCM16 samples and style choice.
+The phone sends mono 16 kHz PCM16 samples and the selected style.
 
 - **Astra on stop** is the default once you enable Astra. The phone waits until
   you finish, then sends one recording to your relay.
@@ -67,18 +67,33 @@ There are two ways to send the same mono 16 kHz PCM16 samples and style choice.
   It starts off, including on upgrade. It overlaps transfer to the relay with
   recording. A cloud with an up arrow appears when uploading starts. If you stop
   before any samples are available, Jex uses the original whole recording path.
-  Turning off Astra clears the streaming preference.
+  With this switch alone the relay waits for Stop before calling OpenAI.
+- **Transcribe during pauses** appears when streaming is on. It starts off and
+  requires separate confirmation and a relay capability check. Turning off
+  streaming or Astra clears it. A filled cloud with an up arrow means that
+  phrases may go to OpenAI while you speak.
 
-The phone sends only samples while recording. On stop it sends any remaining
-samples, a style byte and a SHA-256 digest of the finalized samples and style.
-The relay checks the digest before making one request to OpenAI. Cancel before
-stop, lose permission, or speak for more than 30 seconds and the relay may have
-received part of the recording, but it discards the incomplete upload. It never
-forwards a partial recording. The relay accepts one request at a time and six
-starts per minute. A timeout, empty result or relay error uses the local engine
-without a retry. A failed request may already have sent audio.
+With phrase transcription on, the relay looks for sustained quiet after
+speech. It sends up to two pieces to Astra during capture, one at a time.
+On Stop it can send a final piece while the previous one is still running.
+If only quiet remains it can return work already done. With no suitable
+pause it sends one clip at Stop. Each piece has its own context, so a cut
+can change punctuation or recognition. The relay joins the pieces in order
+and returns one transcript. The final words may still take a few seconds.
 
-Astra returns one final transcript. Plain dictation uses punctuation. Verbatim
+Both streaming modes send the remaining samples, a final style byte and
+a SHA-256 digest of the finished recording and style on Stop. The relay
+requires a matching digest to release any result. Phrase mode also sends
+the style at the start. Switching into or out of Verbatim during a phrase
+stream uses the local engine for that recording.
+
+If you cancel, lose permission or speak for more than 30 seconds, the relay
+may have received audio. **In phrase mode OpenAI may also have received
+it.** Cancelling discards the result but cannot recall those requests. The
+relay accepts one recording at a time and six starts per minute. A timeout,
+empty piece or relay error uses the complete local recording without a retry.
+
+Jex inserts one final transcript. Plain dictation uses punctuation. Verbatim
 asks for `[pause]` and `[laughs]`. Existing local correction, style and translation
 steps still apply. The iPhone supplies [Live words](#while-the-keyboard-records-live-words-settings--dictation-ios-26)
 where available. No typing context, vocabulary or partial text accompanies the audio.
@@ -109,6 +124,12 @@ Each records the build, how capture started, whether iOS supplied a field ID,
 requested and actual upload modes, outcome, HTTP status, clip length, time
 from stop to engine decision and time to final text. A fresh random number
 links the phone and relay events for a single attempt.
+
+In **Phrase mode**, the breakdown shows the number of Astra calls, how many
+started before Stop and how many milliseconds of model work overlapped
+the upload. Zero early calls means no qualifying pause reached the relay
+in time. **Total after stop** includes the remaining wait and local processing.
+The phone displays the relay's counts locally without sending them back.
 
 Jex sends one best-effort metadata report to the private relay separately
 from audio. A report failure has no effect on dictation. No report contains

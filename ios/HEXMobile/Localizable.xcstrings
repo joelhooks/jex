@@ -1,6 +1,86 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Streaming for phrase transcription" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在上传音频以便分段转写"
+          }
+        }
+      }
+    },
+    "Phrase mode" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分段模式"
+          }
+        }
+      }
+    },
+    "Astra calls %lld · Started before stop %lld · Overlap %lld ms" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Astra 调用 %lld 次 · 停止前已开始 %lld 次 · 与录音重叠 %lld 毫秒"
+          }
+        }
+      }
+    },
+    "Transcribe during pauses" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停顿时开始转写"
+          }
+        }
+      }
+    },
+    "Give Astra a head start at pauses. You get one transcript after you stop. The last words can still take a few seconds." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Astra 会在停顿时提前转写。停止后，你会收到完整的听写结果。最后几个字可能仍需等待几秒。"
+          }
+        }
+      }
+    },
+    "Send phrases to OpenAI before you stop?" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止录音前就将音频片段发送给 OpenAI？"
+          }
+        }
+      }
+    },
+    "Phrase transcription unavailable" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分段转写不可用"
+          }
+        }
+      }
+    },
+    "Your server can send phrases to OpenAI before you stop, even if you cancel or go over 30 seconds. Each recording can use up to three calls. Your proxy may keep audio or text. Incognito stays on this iPhone." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的服务器可能在停止录音前就向 OpenAI 发送音频片段，即使你取消录音或录音超过 30 秒。每次录音最多会调用三次模型。代理可能保留音频或文本。隐身模式下仅在此 iPhone 上听写。"
+          }
+        }
+      }
+    },
     "iOS supplied no field ID at start" : {
       "localizations" : {
         "zh-Hans" : {
@@ -411,12 +491,12 @@
         }
       }
     },
-    "Upload audio as you speak. Astra transcribes once you stop." : {
+    "Upload audio to your private server as you speak." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "说话时同步上传音频，停止后由 Astra 转写。"
+            "value" : "说话时同步将音频上传到你的私人服务器。"
           }
         }
       }

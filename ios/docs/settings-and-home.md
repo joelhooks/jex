@@ -73,7 +73,10 @@ each page's title lined up with its cards' leading edge. An iPhone (compact widt
   Send feedback sends and when (only in a build with a report key).
 - **Labs** includes [Astra dictation](dictation.md#astra-dictation) under **Dictation**
   only when the build contains a relay endpoint. **Stream while speaking** appears
-  after enabling Astra. Both switches start off and require separate confirmation.
+  after enabling Astra. **Transcribe during pauses** appears after enabling
+  streaming. Each starts off and needs separate confirmation. That last
+  switch lets the relay send phrases to OpenAI before Stop, including
+  during recordings you might later cancel.
   Astra becomes the preferred engine for eligible short recordings, including
   auto-start and shortcuts. **Astra diagnostics** shows recent attempts, a
   relay check and a local clear button. Privacy explains the audio route and

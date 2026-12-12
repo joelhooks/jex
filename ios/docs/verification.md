@@ -34,7 +34,12 @@ What the simulator proves and what only a physical iPhone can.
   digest of a streamed clip. On an enrolled phone, use **Settings › Labs ›
   Astra diagnostics › Check relay**, then try a
   tap and an auto-start with streaming off and on. Match each checked cloud to
-  a report and one inference. Confirm Incognito adds no report. Disconnect
+  a report and one inference with **Transcribe during pauses** off. Turn it
+  on and try two sentences with a deliberate pause. Check for one insertion,
+  the filled upload cloud, and one to three calls with the early count and
+  overlap in diagnostics. A continuous clip can have zero early calls.
+  Cancel after a pause and expect no final text, even if Astra already
+  received a phrase. Confirm Incognito adds no report. Disconnect
   Tailscale and confirm local text, a slashed cloud and a local failure record.
 - **Live words (In bar and Into field):** `LiveDictationTests` cover how results become the
   words shown, the defaults, the end of a long dictation, and Into field's

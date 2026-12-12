@@ -8,6 +8,7 @@ import { promisify } from 'node:util'
 const exec = promisify(execFile)
 const maxBytes = 30 * 16000 * 2
 const streamVersion = 'pcm16-v1'
+const phraseVersion = 'pcm16-phrases-v1'
 const trailerBytes = 1 + 32 // final style byte and SHA-256 of the completed recording plus style
 const uploadTimeout = 35_000
 const tailIP = ip => isIPv4(ip) && ip.startsWith('100.') && +ip.split('.')[1] >= 64 && +ip.split('.')[1] < 128
@@ -93,12 +94,158 @@ async function readBounded(stream, limit) {
   return Buffer.concat(chunks)
 }
 
+// Inspect complete 20 ms PCM frames, independent of HTTP chunk boundaries.
+// A sustained quiet gap after speech is a possible cut. Stay with one clip
+// when the background is loud or the speaker runs words together.
+const frameBytes = 640
+function levels(pcm, start, end) {
+  let power = 0, peak = 0
+  for (let i = start; i < end; i += 2) {
+    const sample = pcm.readInt16LE(i)
+    power += sample * sample
+    peak = Math.max(peak, Math.abs(sample))
+  }
+  return { rms: Math.sqrt(power * 2 / (end - start)), peak }
+}
+
+class PauseScanner {
+  offset = 0
+  voice = 0
+  loudest = 0
+  quiet = 0
+  noise = 0
+
+  next(pcm, from, available) {
+    while (this.offset + frameBytes <= available) {
+      const { rms, peak } = levels(pcm, this.offset, this.offset + frameBytes)
+      this.offset += frameBytes
+      this.loudest = Math.max(this.loudest, rms)
+      if (rms >= 160) this.voice++
+      const floor = Math.max(16, Math.min(120, this.loudest * 0.04))
+      if (rms > floor || peak > floor * 6) {
+        this.noise = this.quiet = 0
+      } else {
+        this.quiet++
+        this.noise += rms
+      }
+      // Short clips cost about as much as a single word. Wait for a more
+      // definite pause there. At 7 s, a 320 ms gap is enough. Leave at
+      // least 160 ms of quiet on both sides of the split.
+      const span = (this.offset - from) / frameBytes
+      const gap = span < 200 ? 30 : span < 350 ? 22 : 16
+      if (this.voice >= 12 && this.loudest >= 320 && span >= 60 && this.quiet >= gap) {
+        const cut = { end: this.offset - 8 * frameBytes, pauseEnd: this.offset,
+          noise: this.noise / this.quiet }
+        this.loudest = this.voice = this.noise = this.quiet = 0
+        return cut
+      }
+    }
+    return null
+  }
+}
+
+// Only skip the last call for a continuation of the quiet already observed
+// at a cut. Err toward keeping even a short or soft final word. Check the
+// partial frame too. No inference on padding alone.
+function quietTail(pcm, cut) {
+  const floor = Math.max(6, Math.min(60, cut.noise * 1.8))
+  for (let i = cut.pauseEnd; i < pcm.length; i += frameBytes) {
+    const { rms, peak } = levels(pcm, i, Math.min(i + frameBytes, pcm.length))
+    if (rms > floor || peak > 6 * floor) return false
+  }
+  return true
+}
+
+function joinPhrases(parts) {
+  let text = ''
+  for (const part of parts) {
+    const next = part.trim()
+    if (!next) throw Error('empty part')
+    const space = text && !/^[,.;:!?，。！？、]/u.test(next) &&
+      !(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}。！？、，]$/u.test(text) &&
+        /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(next))
+    text += (space ? ' ' : '') + next
+  }
+  return text
+}
+
+// This mode alone authorizes calls before the verified stop. Run at most
+// one early call at a time. The tail can start immediately on stop even if
+// the last phrase is pending. Responses are consumed in recording order.
+function phraseSession(dictate, style, parent, now) {
+  const scanner = new PauseScanner()
+  const work = new AbortController()
+  const parts = []
+  const stats = { early: 0, calls: 0, overlapMs: 0 }
+  let cut, pending, scheduled
+  let stopped = false
+
+  async function request(audio, signal) {
+    signal.throwIfAborted()
+    stats.calls++
+    const result = await dictate(audio, style, signal)
+    signal.throwIfAborted()
+    return result
+  }
+
+  function advance(pcm, available) {
+    if (stopped || scheduled || pending !== undefined || work.signal.aborted || parent.aborted || stats.early >= 2) return
+    // Let the current network read drain. A stop that arrives in the same
+    // burst should leave unsent audio together for the final call.
+    scheduled = setImmediate(() => {
+      scheduled = undefined
+      if (stopped || parent.aborted) return
+      const from = cut?.end ?? 0
+      const next = scanner.next(pcm, from, available())
+      if (!next) return
+      cut = next
+      stats.early++
+      pending = now()
+      const signal = AbortSignal.any([parent, work.signal, AbortSignal.timeout(10_000)])
+      parts.push(request(pcm.subarray(from, cut.end), signal).catch(() => {
+        // Observe early rejection immediately, even on a cancelled upload.
+        work.abort()
+        return null
+      }).finally(() => {
+        if (!stopped) stats.overlapMs += Math.max(0, now() - pending)
+        pending = undefined
+        advance(pcm, available)
+      }))
+    })
+  }
+
+  function stop() {
+    if (stopped) return
+    stopped = true
+    clearImmediate(scheduled)
+    if (pending !== undefined) stats.overlapMs += Math.max(0, now() - pending)
+  }
+
+  return {
+    stats, advance,
+    cancel() { stop(); work.abort() },
+    async finish(audio, signal) {
+      stop()
+      work.signal.throwIfAborted()
+      if (!cut || !quietTail(audio.pcm, cut)) {
+        const tail = audio.pcm.subarray(cut?.end ?? 0)
+        parts.push(request(tail, AbortSignal.any([signal, work.signal])))
+      }
+      const results = await Promise.all(parts)
+      work.signal.throwIfAborted()
+      return joinPhrases(results)
+    }
+  }
+}
+
 // A disconnect, even exactly on a sample boundary, must never finalize a dictation.
 // Only a deliberate stop produces the digest of the closed WAV's PCM and final style.
 // The transport can split audio and the trailer at any byte boundary.
-async function readStream(req, onIdle, idleMs) {
+async function readStream(req, onIdle, idleMs, phrases) {
   const buffer = Buffer.alloc(maxBytes + trailerBytes)
   let count = 0
+  // Even on a split trailer the scanner must never see style or digest bytes.
+  const available = () => count - trailerBytes
   const idle = setTimeout(onIdle, idleMs)
   try {
     for await (const chunk of req) {
@@ -106,6 +253,7 @@ async function readStream(req, onIdle, idleMs) {
       buffer.set(chunk, count)
       count += chunk.length
       idle.refresh()
+      phrases?.advance(buffer, available)
     }
   } finally {
     clearTimeout(idle)
@@ -132,7 +280,7 @@ function phoneReport(bytes) {
       !['keyboard', 'keyboardAuto', 'warm', 'warmAuto', 'app', 'shortcut', 'handoff'].includes(source) ||
       (namedField !== undefined && typeof namedField !== 'boolean') ||
       typeof wantsStream !== 'boolean' || typeof completed !== 'boolean' ||
-      !['clip', 'stream', 'none'].includes(mode) ||
+      !['clip', 'stream', 'phrases', 'none'].includes(mode) ||
       !['astra', 'tooShort', 'tooLong', 'invalidAudio', 'interrupted', 'offline',
         'timedOut', 'denied', 'busy', 'unavailable'].includes(outcome) ||
       !uint(http, 599) || (http !== 0 && http < 100) ||
@@ -166,6 +314,7 @@ export function handler(config, identify = whois, dictate = transcribe, now = Da
     let identified
     let uploaded
     let statusCode
+    let phrases
     function finish(status, value = {}) {
       statusCode = status
       if (res.destroyed) return
@@ -177,7 +326,8 @@ export function handler(config, identify = whois, dictate = transcribe, now = Da
     if (!reporting && (req.url !== '/v1/dictate' || !['GET', 'POST'].includes(req.method))) return finish(404)
     const readiness = req.method === 'GET'
     const version = req.headers['x-jex-stream']
-    const streaming = version === streamVersion
+    const byPhrase = version === phraseVersion
+    const streaming = version === streamVersion || byPhrase
     if (version !== undefined && !streaming) return finish(400)
     const encoding = req.headers['transfer-encoding']
     const length = req.headers['content-length']
@@ -193,7 +343,8 @@ export function handler(config, identify = whois, dictate = transcribe, now = Da
       if (req.headers['content-type'] !== 'application/octet-stream' ||
           req.headers['content-encoding'] !== undefined) return finish(400)
       if (streaming) {
-        if (encoding !== 'chunked' || length !== undefined || style !== undefined) return finish(400)
+        if (encoding !== 'chunked' || length !== undefined ||
+            (byPhrase ? !['plain', 'verbatim'].includes(style) : style !== undefined)) return finish(400)
       } else if (encoding !== undefined || !Number.isInteger(size) || size < 9600 ||
           size > maxBytes || size % 2 || !['plain', 'verbatim'].includes(style)) return finish(400)
     }
@@ -233,23 +384,30 @@ export function handler(config, identify = whois, dictate = transcribe, now = Da
           return finish(200)
         } catch { return finish(400) }
       }
+      if (readiness && byPhrase) return finish(200, { ready: true, streaming: true, phrases: true })
       if (readiness) return finish(200, streaming ? { ready: true, streaming: true } : { ready: true })
       const time = now()
       starts = starts.filter(start => time - start < 60_000)
       if (starts.length >= 6) return finish(429)
       starts.push(time)
-      const audio = streaming ? await readStream(req, () => controller.abort(), idleMs) : { pcm: await readBounded(req, size), style }
+      const infer = (pcm, style, signal) => dictate(config, pcm, style, signal)
+      if (byPhrase) phrases = phraseSession(infer, style, controller.signal, now)
+      const audio = streaming ? await readStream(req, () => controller.abort(), idleMs, phrases)
+        : { pcm: await readBounded(req, size), style }
       upload.throwIfAborted()
-      if (!audio || (!streaming && audio.pcm.length !== size)) return finish(400)
+      if (!audio || (byPhrase && audio.style !== style) || (!streaming && audio.pcm.length !== size)) return finish(400)
       upload.removeEventListener('abort', closeUpload)
       const signal = streaming ? AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]) : upload
       uploaded = now()
-      const text = await dictate(config, audio.pcm, audio.style, signal)
+      const text = phrases ? await phrases.finish(audio, signal) : await infer(audio.pcm, audio.style, signal)
       signal.throwIfAborted()
-      finish(200, { text })
+      const result = phrases ? { text, phrases: phrases.stats } : { text }
+      if (Buffer.byteLength(JSON.stringify(result)) > 16384) throw Error('oversize')
+      finish(200, result)
     } catch {
       finish(502)
     } finally {
+      phrases?.cancel()
       upload.removeEventListener('abort', closeUpload)
       if (reporting) reportBusy = false
       else busy = false
@@ -257,14 +415,16 @@ export function handler(config, identify = whois, dictate = transcribe, now = Da
         const raw = req.headers['x-jex-attempt']
         const attempt = typeof raw === 'string' && /^[0-9]{1,10}$/.test(raw) && +raw <= 0xffffffff
           ? Number(raw) : undefined
-        const route = readiness ? (streaming ? 'capability' : 'readiness') : streaming ? 'stream' : 'clip'
+        const route = readiness ? (streaming ? 'capability' : 'readiness')
+          : byPhrase ? 'phrases' : streaming ? 'stream' : 'clip'
         const http = res.destroyed || controller.signal.aborted ? 499 : statusCode
         const error = http === 200 ? undefined : http === 499 ? 'disconnected' : http === 429 ? 'busy'
           : uploaded !== undefined ? 'upstream' : 'upload'
         log('jex.dictation.relay', { attempt, route, http,
           identifyMs: Math.max(0, identified - started),
           uploadMs: Math.max(0, (uploaded ?? now()) - identified),
-          upstreamMs: uploaded === undefined ? 0 : elapsed(uploaded)
+          upstreamMs: uploaded === undefined ? 0 : elapsed(uploaded),
+          ...phrases?.stats
         }, elapsed(started), error)
       }
     }

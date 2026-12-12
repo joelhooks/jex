@@ -17,9 +17,15 @@ and laughter. If the server is unavailable, Jex uses local speech recognition.
 
 By default the phone waits until I stop to send the recording. I can also
 turn on **Stream while speaking** to upload to my relay during recording.
-That cuts the upload time left at the end. Astra still gets one complete
-clip after I stop. If I cancel while speaking, my relay may already have
-received part of the recording.
+My relay may already have part of a cancelled recording. With just these
+two switches on, Astra gets one complete clip after I stop.
+
+**Transcribe during pauses** is a separate opt-in. My relay can start
+sending completed phrases to OpenAI while I’m still talking, even if
+I later cancel. It makes up to three model calls, then joins the pieces
+in order. Jex inserts one transcript after I stop. This can save time
+on longer dictations. The last words still take time when I speak right
+up to the button.
 
 With the Lab on, Jex prefers Astra for eligible short clips, including
 auto-start and the Action Button. A cloud with a checkmark means Astra

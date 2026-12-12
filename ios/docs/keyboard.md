@@ -42,7 +42,8 @@ beside the waveform or clock for the current route or the reason for fallback.
 | Icon | Meaning |
 | --- | --- |
 | Cloud outline | Jex plans to send the recording when you stop. |
-| Cloud with up arrow | Audio is uploading to your private relay as you speak. |
+| Cloud outline with up arrow | Audio is uploading to your private relay as you speak. |
+| Filled cloud with up arrow | Transcribe during pauses is on. The relay can send phrases to Astra while you speak. |
 | Filled cloud | Jex is waiting for Astra. |
 | Cloud with a checkmark | Astra supplied the transcript. |
 | Phone | The iPhone handled recognition. Tap for the reason, such as Incognito or the 30-second limit. |
@@ -53,7 +54,8 @@ dictation**. The icon and Undo have separate tap targets. VoiceOver reads the
 outcome. Any live preview comes from the iPhone. To see one on supported
 in-keyboard recordings, choose **Settings › Dictation › Live words › In bar**.
 Open **Settings › Labs › Astra diagnostics** for recent timings or to check
-the relay without recording. Typing logs can stay off.
+the relay without recording. In phrase mode, **Started before stop** shows
+how many pieces the relay actually sent early. Typing logs can stay off.
 
 ## Auto-start
 

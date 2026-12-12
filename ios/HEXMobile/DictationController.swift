@@ -715,7 +715,7 @@ final class DictationController {
                 let attempt = startedWithAstra ? AstraAttempt(lab: astra, context: context) : nil
                 // A cold handoff can only upload once an explicit stop confirms it.
                 let stream = startedWithAstra && context.source != .handoff ? astra.startStream(
-                    file: captureURL, attempt: attempt,
+                    file: captureURL, verbatim: effectiveStyle == .verbatim, attempt: attempt,
                     allowed: { [weak self] in self?.jobGeneration == captureGeneration },
                     confirmed: { [weak self] readAt in
                         guard let keyboardJobID else { return true }

@@ -16,6 +16,9 @@ struct ExperimentsSettingsPage: View {
     @State private var confirmingStream = false
     @State private var checkingStream = false
     @State private var streamUnavailable = false
+    @State private var confirmingPhrases = false
+    @State private var checkingPhrases = false
+    @State private var phrasesUnavailable = false
     @State private var confirmingTouchReset = false
 
     private func toggleBinding(_ get: @escaping () -> Bool, _ set: @escaping (Bool) -> Void) -> Binding<Bool> {
@@ -91,12 +94,12 @@ struct ExperimentsSettingsPage: View {
         SettingsToggleRow(
             title: String(localized: "Stream while speaking"),
             detail: checkingStream ? String(localized: "Checking the private server…")
-                : String(localized: "Upload audio as you speak. Astra transcribes once you stop."),
+                : String(localized: "Upload audio to your private server as you speak."),
             isOn: toggleBinding({ AstraDictation().streamsAudio }, { on in
                 if on { confirmingStream = true } else { AstraDictation().streamsAudio = false }
             })
         )
-        .disabled(checkingStream)
+        .disabled(checkingStream || checkingPhrases)
         .task(id: checkingStream) {
             guard checkingStream else { return }
             let ready = await AstraDictation().ready(streaming: true)
@@ -122,6 +125,42 @@ struct ExperimentsSettingsPage: View {
         }
     }
 
+    private var phraseRow: some View {
+        SettingsToggleRow(
+            title: String(localized: "Transcribe during pauses"),
+            detail: checkingPhrases ? String(localized: "Checking the private server…")
+                : String(localized: "Give Astra a head start at pauses. You get one transcript after you stop. The last words can still take a few seconds."),
+            isOn: toggleBinding({ AstraDictation().transcribesPhrases }, { on in
+                if on { confirmingPhrases = true } else { AstraDictation().transcribesPhrases = false }
+            })
+        )
+        .disabled(checkingPhrases)
+        .task(id: checkingPhrases) {
+            guard checkingPhrases else { return }
+            let lab = AstraDictation()
+            let ready = await lab.ready(phrases: true)
+            guard !Task.isCancelled else { return }
+            checkingPhrases = false
+            if ready && lab.streamsAudio {
+                lab.transcribesPhrases = true
+                revision += 1
+            } else {
+                phrasesUnavailable = true
+            }
+        }
+        .alert("Send phrases to OpenAI before you stop?", isPresented: $confirmingPhrases) {
+            Button("Cancel", role: .cancel) {}
+            Button("Turn On") { checkingPhrases = true }
+        } message: {
+            Text(AstraDictation.phraseDisclosure)
+        }
+        .alert("Phrase transcription unavailable", isPresented: $phrasesUnavailable) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Check Tailscale and your relay version. Astra will still try after you stop.")
+        }
+    }
+
     @ViewBuilder
     private var dictationSection: some View {
         SettingsSectionHeader(title: "Dictation")
@@ -135,7 +174,7 @@ struct ExperimentsSettingsPage: View {
                         if on { confirmingAstra = true } else { AstraDictation().isEnabled = false }
                     })
                 )
-                .disabled(checkingAstra || checkingStream)
+                .disabled(checkingAstra || checkingStream || checkingPhrases)
                 .task(id: checkingAstra) {
                     guard checkingAstra else { return }
                     let ready = await AstraDictation().ready()
@@ -163,6 +202,10 @@ struct ExperimentsSettingsPage: View {
                 if astraEnabled {
                     streamRow
                     SettingsDivider()
+                    if AstraDictation().streamsAudio {
+                        phraseRow
+                        SettingsDivider()
+                    }
                     Button { showingDiagnostics = true } label: {
                         SettingsLinkLabel(title: String(localized: "Astra diagnostics"))
                     }

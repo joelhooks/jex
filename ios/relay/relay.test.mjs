@@ -367,3 +367,244 @@ test('relay timing matches the phone attempt with no identity, input, transcript
   for (let n = 0; n < 60; n++) await submit(run, { method: 'GET', headers: {} })
   assert.equal(events.length, 48)
 })
+
+const phrases = { ...streaming, 'x-jex-stream': 'pcm16-phrases-v1', 'x-jex-style': 'plain' }
+const gap = Buffer.alloc(22_400) // 700 ms
+const spoken = Buffer.concat([pcm, gap])
+const flush = async () => {
+  // Allow the stream read and the deferred pause scan to run.
+  for (let i = 0; i < 3; i++) await new Promise(resolve => setImmediate(resolve))
+}
+
+test('phrase processing requires explicit version, initial style and authorized peer', async () => {
+  let calls = 0
+  const events = []
+  const run = id => handler(config, id, () => { calls++; return 'words' }, Date.now, 5000, e => events.push(e))
+  const get = { method: 'GET', headers: { 'x-jex-stream': phrases['x-jex-stream'] } }
+  for (const identity of [null, { Node: { StableID: 'first' }, UserProfile: { LoginName: 'wrong' } }]) {
+    const deny = run(async () => identity)
+    assert.equal((await submit(deny, get)).status, 403)
+    assert.equal((await pipe(deny, Readable.from([seal(spoken)]), phrases)).status, 403)
+  }
+  assert.equal(events.length, 0)
+  const allow = run(identify)
+  assert.equal((await submit(allow, get)).body, '{"ready":true,"streaming":true,"phrases":true}')
+  for (const fields of [{ 'x-jex-style': undefined }, { 'x-jex-style': 'other' }, { 'content-length': 9600 },
+    { 'transfer-encoding': undefined }, { 'content-encoding': 'gzip' }, { 'x-jex-stream': 'pcm16-v1' }]) {
+    assert.equal((await pipe(allow, Readable.from([seal(spoken)]), { ...phrases, ...fields })).status, 400)
+  }
+  assert.equal((await metrics(allow, { ...report, mode: 'phrases' })).status, 200)
+  assert.equal(events.at(-1).metadata.mode, 'phrases')
+  assert.equal(calls, 0)
+})
+
+test('an ordinary stream never calls early even if several finished phrases are buffered', async () => {
+  const source = new PassThrough()
+  let calls = 0
+  const run = handler(config, identify, () => { calls++; return 'words' })
+  const result = pipe(run, source)
+  source.write(Buffer.concat([spoken, spoken]))
+  await flush()
+  assert.equal(calls, 0)
+  source.end()
+  assert.equal((await result).status, 400)
+  assert.equal(calls, 0)
+})
+
+test('starts before stop, keeps arbitrary split bytes exact, overlaps tail and gives one ordered result', async () => {
+  let time = 10, first
+  const events = [], calls = []
+  const run = handler(config, identify, (_, audio, style) => {
+    calls.push({ audio: Buffer.from(audio), style })
+    if (calls.length === 1) return new Promise(resolve => { first = resolve })
+    return 'again, again.'
+  }, () => time, 5000, e => events.push(e))
+  const source = new PassThrough()
+  const result = pipe(run, source, { ...phrases, 'x-jex-style': 'verbatim', 'x-jex-attempt': '42' })
+  const tail = Buffer.alloc(31_978, 19)
+  const all = Buffer.concat([spoken, tail])
+  for (let i = 0; i < spoken.length; i += 837) source.write(spoken.subarray(i, i + 837))
+  await flush()
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].audio.length, pcm.length + 14_080)
+  assert.equal((await submit(run)).status, 429)
+  time += 1200
+  const rest = seal(all, 1).subarray(spoken.length)
+  for (let i = 0; i < rest.length; i += 67) source.write(rest.subarray(i, i + 67))
+  await flush()
+  assert.equal(calls.length, 1)
+  source.end()
+  await flush()
+  assert.equal(calls.length, 2)
+  assert.deepEqual(Buffer.concat(calls.map(c => c.audio)), all)
+  assert.deepEqual(calls.map(c => c.style), ['verbatim', 'verbatim'])
+  time += 125
+  first('Say again,')
+  const response = await result
+  assert.equal(response.status, 200)
+  assert.deepEqual(JSON.parse(response.body), { text: 'Say again, again, again.', phrases: {
+    early: 1, calls: 2, overlapMs: 1200
+  } })
+  assert.deepEqual(events.at(-1).metadata, { route: 'phrases', attempt: 42, http: 200, identifyMs: 0,
+    uploadMs: 1200, upstreamMs: 125, early: 1, calls: 2, overlapMs: 1200 })
+  assert.doesNotMatch(JSON.stringify(events), /again|verbatim|test-only|first|100\.64/)
+})
+
+test('quiet after a phrase needs no final request, even when trailer bytes arrive separately', async () => {
+  for (const padding of [Buffer.alloc(0), Buffer.alloc(76_802), Buffer.alloc(700, 0)]) {
+    const source = new PassThrough()
+    const audio = Buffer.concat([spoken, padding])
+    let calls = 0
+    const run = handler(config, identify, () => { calls++; return 'Ready.' })
+    const pending = pipe(run, source, phrases)
+    source.write(audio)
+    await flush()
+    assert.equal(calls, 1)
+    for (const byte of seal(audio).subarray(audio.length)) {
+      source.write(Buffer.of(byte))
+      await flush()
+    }
+    source.end()
+    const result = JSON.parse((await pending).body)
+    assert.equal(result.text, 'Ready.')
+    assert.equal(result.phrases.early, 1)
+    assert.equal(calls, 1)
+  }
+})
+
+test('a soft or very short tail still reaches the model and is never dropped by text matching', async () => {
+  for (const tail of [Buffer.of(100, 0), Buffer.alloc(1600, Buffer.of(20, 0)), Buffer.alloc(8000, 6)]) {
+    const source = new PassThrough()
+    const audio = Buffer.concat([spoken, tail])
+    const calls = []
+    const run = handler(config, identify, (_, part) => { calls.push(part); return 'yes' })
+    const pending = pipe(run, source, phrases)
+    source.write(spoken)
+    await flush()
+    assert.equal(calls.length, 1)
+    source.end(seal(audio).subarray(spoken.length))
+    assert.equal(JSON.parse((await pending).body).text, 'yes yes')
+    assert.deepEqual(Buffer.concat(calls), audio)
+  }
+})
+
+test('waits through short gaps and noise, never cuts speech on a timer or on an all-at-stop upload', async () => {
+  for (const audio of [Buffer.alloc(9600), Buffer.alloc(960000, 22), Buffer.alloc(160000, Buffer.of(25, 0)),
+    Buffer.concat([pcm, Buffer.alloc(11200), pcm]), Buffer.concat([pcm.subarray(0, 3000), gap, gap])]) {
+    let calls = 0
+    const source = new PassThrough()
+    const run = handler(config, identify, (_, part) => {
+      assert.deepEqual(part, audio)
+      calls++
+      return 'one'
+    })
+    const pending = pipe(run, source, phrases)
+    source.write(audio)
+    await flush()
+    assert.equal(calls, 0)
+    source.end(seal(audio).subarray(audio.length))
+    assert.equal((await pending).status, 200)
+    assert.equal(calls, 1)
+  }
+  const run = handler(config, identify, () => 'one')
+  const result = await pipe(run, Readable.from([seal(Buffer.concat([spoken, pcm]))]), phrases)
+  assert.equal(JSON.parse(result.body).phrases.early, 0)
+})
+
+test('longer phrases accept a shorter pause and preserve CJK punctuation', async () => {
+  const lead = Buffer.concat([Buffer.alloc(7 * 32000, 7), Buffer.alloc(12000)])
+  const all = Buffer.concat([lead, pcm])
+  const source = new PassThrough()
+  let calls = 0
+  const pending = pipe(handler(config, identify, () => ++calls === 1 ? '你好。' : '世界！'), source, phrases)
+  source.write(lead)
+  await flush()
+  assert.equal(calls, 1)
+  source.end(seal(all).subarray(lead.length))
+  assert.equal(JSON.parse((await pending).body).text, '你好。世界！')
+})
+
+test('at most two early calls, one pending until stop, six recordings a minute shared across versions', async () => {
+  let release
+  const calls = []
+  const run = handler(config, identify, (_, data) => {
+    calls.push(data)
+    if (calls.length === 1) return new Promise(resolve => { release = resolve })
+    return String(calls.length)
+  }, () => 1)
+  const source = new PassThrough()
+  const all = Buffer.concat([spoken, spoken, spoken, spoken, pcm])
+  const pending = pipe(run, source, phrases)
+  source.write(spoken)
+  await flush()
+  source.write(spoken)
+  await flush()
+  assert.equal(calls.length, 1)
+  release('1')
+  await flush()
+  assert.equal(calls.length, 2)
+  source.write(Buffer.concat([spoken, spoken]))
+  await flush()
+  assert.equal(calls.length, 2)
+  source.end(seal(all).subarray(4 * spoken.length))
+  const result = JSON.parse((await pending).body)
+  assert.equal(result.text, '1 2 3')
+  assert.equal(result.phrases.early, 2)
+  assert.equal(result.phrases.calls, 3)
+  assert.deepEqual(Buffer.concat(calls), all)
+  for (let n = 0; n < 5; n++) assert.equal((await submit(run)).status, 200)
+  assert.equal((await pipe(run, Readable.from([seal(pcm)]), phrases)).status, 429)
+})
+
+test('disconnect, idle, oversize, style mismatch or failed digest aborts early inference and never commits', async () => {
+  for (const cause of ['close', 'idle', 'size', 'style', 'checksum', 'missing']) {
+    const source = new PassThrough()
+    const res = new EventEmitter()
+    let signal, calls = 0
+    const run = handler(config, identify, async (_, audio, style, active) => {
+      calls++
+      signal = active
+      await new Promise(resolve => active.addEventListener('abort', resolve, { once: true }))
+      throw Error('cancelled')
+    }, Date.now, cause === 'idle' ? 40 : 5000)
+    const pending = pipe(run, source, phrases, res)
+    source.write(spoken)
+    await flush()
+    assert.equal(signal.aborted, false)
+    if (cause === 'close') res.emit('close')
+    if (cause === 'size') source.end(Buffer.alloc(960000))
+    if (cause === 'style') source.end(seal(spoken, 1).subarray(spoken.length))
+    if (cause === 'checksum') source.end(Buffer.alloc(33))
+    if (cause === 'missing') source.end()
+    const result = await pending
+    assert.notEqual(result.status, 200)
+    assert.equal(result.body, '{}')
+    assert.equal(calls, 1)
+    assert.equal(signal.aborted, true)
+    assert.equal((await submit(run, { method: 'GET', headers: {} })).status, 200)
+  }
+})
+
+test('an early error, a tail error or a combined over-limit response returns no partial transcript or retries', async () => {
+  for (const cause of ['early', 'tail', 'oversize', 'empty']) {
+    let calls = 0
+    const events = []
+    const run = handler(config, identify, async () => {
+      calls++
+      if ((cause === 'early' && calls === 1) || (cause === 'tail' && calls === 2)) throw Error('private')
+      if (cause === 'empty') return '  '
+      return cause === 'oversize' ? 'é'.repeat(4100) : 'private'
+    }, Date.now, 5000, e => events.push(e))
+    const source = new PassThrough()
+    const pending = pipe(run, source, phrases)
+    source.write(spoken)
+    await flush()
+    assert.equal(calls, 1)
+    source.end(seal(Buffer.concat([spoken, pcm])).subarray(spoken.length))
+    const result = await pending
+    assert.equal(result.status, 502)
+    assert.equal(result.body, '{}')
+    assert.equal(calls, cause === 'early' ? 1 : 2)
+    assert.doesNotMatch(JSON.stringify(events), /private|é/)
+  }
+})

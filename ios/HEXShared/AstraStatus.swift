@@ -3,16 +3,17 @@ import Foundation
 /// The checked cloud is reserved for a usable response. A network attempt can
 /// still finish locally, even after the relay has received the entire recording.
 nonisolated enum AstraStatus: String, Codable, Sendable, CaseIterable {
-    case afterStop, streaming, sending, astra
+    case afterStop, streaming, phrases, sending, astra
     case onDevice, incognito, protectedField, fieldChanged, interrupted
     case unavailable, offline, timedOut, denied, busy, tooLong, tooShort, invalidAudio
 
-    var canUpload: Bool { self == .afterStop || self == .streaming }
+    var canUpload: Bool { self == .afterStop || self == .streaming || self == .phrases }
 
     var symbol: String {
         switch self {
         case .afterStop: "icloud"
         case .streaming: "icloud.and.arrow.up"
+        case .phrases: "icloud.and.arrow.up.fill"
         case .sending: "icloud.fill"
         case .astra: "checkmark.icloud.fill"
         case .unavailable, .offline, .timedOut, .denied, .busy: "icloud.slash"
@@ -24,6 +25,7 @@ nonisolated enum AstraStatus: String, Codable, Sendable, CaseIterable {
         switch self {
         case .afterStop: String(localized: "Astra on stop")
         case .streaming: String(localized: "Streaming to relay")
+        case .phrases: String(localized: "Streaming for phrase transcription")
         case .sending: String(localized: "Waiting for Astra")
         case .astra: String(localized: "Transcribed by Astra")
         case .onDevice: String(localized: "Upload permission unconfirmed · On-device")

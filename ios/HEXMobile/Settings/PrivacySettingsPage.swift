@@ -1,5 +1,9 @@
 import SwiftUI
 
+extension AstraDictation {
+    static let phraseDisclosure = String(localized: "Your server can send phrases to OpenAI before you stop, even if you cancel or go over 30 seconds. Each recording can use up to three calls. Your proxy may keep audio or text. Incognito stays on this iPhone.")
+}
+
 /// Settings › Privacy: what Hex keeps about how you type, all of it on this iPhone, and
 /// under Advanced the typing logs you can record to export.
 struct PrivacySettingsPage: View {
@@ -11,6 +15,7 @@ struct PrivacySettingsPage: View {
 
     private var astraPrivacy: String {
         let lab = AstraDictation()
+        if lab.transcribesPhrases { return AstraDictation.phraseDisclosure }
         if lab.streamsAudio {
             return String(localized: "Your server receives up to 30 seconds as you speak, even if you cancel. Only finished short recordings go to OpenAI. Your proxy may keep audio or text. Incognito stays on this iPhone.")
         }

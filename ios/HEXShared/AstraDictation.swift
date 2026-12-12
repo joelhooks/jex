@@ -7,6 +7,7 @@ import UIKit
 struct AstraDictation {
     static let key = "experiments.astraDictation"
     static let streamKey = "experiments.astraStream"
+    static let phraseKey = "experiments.astraPhrases"
     static let endpoint: URL? = {
         guard let url = Bundle.main.url(forResource: "JexDictationRelay", withExtension: "plist"),
               let data = try? Data(contentsOf: url),
@@ -41,6 +42,7 @@ struct AstraDictation {
             defaults?.set(newValue && relay != nil, forKey: Self.key)
             if !newValue {
                 defaults?.removeObject(forKey: Self.streamKey)
+                defaults?.removeObject(forKey: Self.phraseKey)
                 clearReports()
                 clearHandoff()
             }
@@ -49,18 +51,33 @@ struct AstraDictation {
 
     var streamsAudio: Bool {
         get { isEnabled && defaults?.bool(forKey: Self.streamKey) == true }
-        nonmutating set { defaults?.set(newValue && isEnabled, forKey: Self.streamKey) }
+        nonmutating set {
+            defaults?.set(newValue && isEnabled, forKey: Self.streamKey)
+            if !newValue { defaults?.removeObject(forKey: Self.phraseKey) }
+        }
     }
 
-    func startStream(file: URL, attempt: AstraAttempt? = nil, allowed: @escaping () -> Bool,
+    var transcribesPhrases: Bool {
+        get { streamsAudio && defaults?.bool(forKey: Self.phraseKey) == true }
+        nonmutating set { defaults?.set(newValue && streamsAudio, forKey: Self.phraseKey) }
+    }
+
+    private func permitsStream(_ mode: AstraUpload.Mode) -> Bool {
+        streamsAudio && (mode == .onStop || transcribesPhrases)
+    }
+
+    func startStream(file: URL, verbatim: Bool = false, attempt: AstraAttempt? = nil,
+                     allowed: @escaping () -> Bool,
                      confirmed: @escaping (TimeInterval) -> Bool = { _ in true },
                      status: @escaping (AstraStatus) -> Void) -> AstraStream? {
         guard let relay, streamsAudio, maySend, allowed() else { return nil }
-        let stream = AstraStream(file: file, url: relay) { request in
+        // Freeze consent at start. Enabling phrases cannot upgrade a live recording.
+        let mode: AstraUpload.Mode = transcribesPhrases ? .phrases(verbatim: verbatim) : .onStop
+        let stream = AstraStream(file: file, url: relay, mode: mode) { request in
             if let attempt { return try await attempt.send(request) }
             return try await transport(request)
         }
-        stream.start(allowed: { streamsAudio && maySend && allowed() }, confirmed: confirmed, status: status)
+        stream.start(allowed: { permitsStream(mode) && maySend && allowed() }, confirmed: confirmed, status: status)
         return stream
     }
 
@@ -81,16 +98,19 @@ struct AstraDictation {
     }
 
     /// Verify the TLS route and this phone's identity after confirmation, without audio.
-    func ready(streaming: Bool = false) async -> Bool {
+    func ready(streaming: Bool = false, phrases: Bool = false) async -> Bool {
         guard let relay, defaults != nil, !Task.isCancelled else { return false }
         var request = URLRequest(url: relay)
         request.httpMethod = "GET"
-        if streaming { request.setValue(AstraUpload.version, forHTTPHeaderField: "X-Jex-Stream") }
+        if streaming || phrases {
+            request.setValue(phrases ? AstraUpload.phraseVersion : AstraUpload.version, forHTTPHeaderField: "X-Jex-Stream")
+        }
         request.timeoutInterval = 5
         guard let data = try? await transport(request), !Task.isCancelled,
               let result = try? JSONDecoder().decode([String: Bool].self, from: data)
         else { return false }
-        return result["ready"] == true && (!streaming || result["streaming"] == true)
+        return result["ready"] == true && (!(streaming || phrases) || result["streaming"] == true)
+            && (!phrases || result["phrases"] == true)
     }
 
     /// A nil result uses the existing on-device path. Cancellation must end the whole job.
@@ -112,13 +132,17 @@ struct AstraDictation {
         defer { stream?.cancel() }
         try Task.checkCancellation()
         func permitted() -> Bool {
-            maySend && (stream == nil || streamsAudio) && allowed()
+            maySend && (stream.map { permitsStream($0.mode) } ?? true) && allowed()
         }
         guard let relay, permitted() else { status(.onDevice); return nil }
         guard seconds >= 0.30 else { status(.tooShort); return nil }
         guard seconds <= 30 else { status(.tooLong); return nil }
         if let cause = stream?.failure {
             status(cause)
+            return nil
+        }
+        if let stream, !stream.mode.accepts(verbatim: verbatim) {
+            status(.interrupted)
             return nil
         }
         do {
@@ -146,9 +170,10 @@ struct AstraDictation {
             try Task.checkCancellation()
             guard permitted() else { status(.onDevice); return nil }
             guard response.count <= 16_384 else { throw URLError(.dataLengthExceedsMaximum) }
-            let text = try JSONDecoder().decode(Transcript.self, from: response).text
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let result = try JSONDecoder().decode(Transcript.self, from: response)
+            let text = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { throw URLError(.badServerResponse) }
+            if let stats = result.phrases { attempt?.received(stats) }
             status(.astra)
             return text
         } catch is CancellationError {
@@ -160,7 +185,10 @@ struct AstraDictation {
         }
     }
 
-    private struct Transcript: Decodable { let text: String }
+    private struct Transcript: Decodable {
+        let text: String
+        let phrases: AstraPhraseStats?
+    }
 
     /// Both recorders produce 16 kHz mono PCM16. Send only the samples, never WAV metadata.
     nonisolated private static func samples(_ url: URL) async throws -> Data? {

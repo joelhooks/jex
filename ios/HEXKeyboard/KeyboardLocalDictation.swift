@@ -284,7 +284,9 @@ final class KeyboardLocalDictation {
 
     /// Updates the active job's style when the user cycles style on the recording panel.
     func updateActiveStyle(_ style: DictationStyle) {
-        session.job?.preferences.style = style
+        guard let job = session.job else { return }
+        job.preferences.style = style
+        job.stream?.styleChanged(verbatim: style == .verbatim) { job.astraStatus = $0 }
     }
 
     static var isSupported: Bool {
@@ -758,7 +760,8 @@ final class KeyboardLocalDictation {
     }
 
     private func streamAudio(for job: Job, url: URL) {
-        job.stream = AstraDictation().startStream(file: url, attempt: job.attempt, allowed: { [weak self, weak job] in
+        job.stream = AstraDictation().startStream(file: url, verbatim: job.preferences.style == .verbatim,
+                                                  attempt: job.attempt, allowed: { [weak self, weak job] in
             guard let self, let job, self.session.job === job, !job.interrupted else { return false }
             return job.route?.validate(self.astraField()) == true
         }, status: { [weak job] status in job?.astraStatus = job?.route?.context.block ?? status })

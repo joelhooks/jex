@@ -232,17 +232,27 @@ final class DictationStateMachineTests: XCTestCase {
     }
 
     func testAstraWarmStreamRequiresFreshKeyboardPermissionAndStopsAtLimit() async throws {
+        try await checkWarmAstraStream(phrases: false)
+    }
+
+    func testWarmPhrasesRequireFreshKeyboardPermissionAndStopAtLimit() async throws {
+        try await checkWarmAstraStream(phrases: true)
+    }
+
+    private func checkWarmAstraStream(phrases: Bool) async throws {
         let audio = StateTestAudioManager()
         let local = StateTestTranscriber()
         let bridge = KeyboardBridge(defaults: defaults)
         var lab = AstraDictation(defaults: defaults, relay: URL(string: "https://relay.example.ts.net/v1/dictate"))
         lab.isEnabled = true
         lab.streamsAudio = true
+        lab.transcribesPhrases = phrases
         var calls = 0
         var cancelled = false
         lab.transport = { request in
             calls += 1
             XCTAssertNotNil(request.httpBodyStream)
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-Jex-Stream"), phrases ? "pcm16-phrases-v1" : "pcm16-v1")
             defer { cancelled = Task.isCancelled }
             try await Task.sleep(for: .seconds(5))
             return Data(#"{"text":"late"}"#.utf8)
@@ -270,7 +280,7 @@ final class DictationStateMachineTests: XCTestCase {
             try await settle()
         }
         XCTAssertEqual(calls, 1)
-        XCTAssertEqual(bridge.snapshot().activeAstraStatus, .streaming)
+        XCTAssertEqual(bridge.snapshot().activeAstraStatus, phrases ? .phrases : .streaming)
         capture.currentTime = 30.1
         for _ in 0..<80 where !cancelled { try await settle() }
         XCTAssertTrue(cancelled)

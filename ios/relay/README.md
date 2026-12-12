@@ -16,15 +16,18 @@ with a shared App Group. You can skip the Gboard model entirely.
    separate opt-in that sends samples to the relay during capture. This
    lets the connection open and most of the upload finish while you talk.
    The relay can receive up to 30 seconds even if you cancel or keep talking
-   past the limit. It drops incomplete uploads without calling the model.
-3. When you stop, the relay checks the complete recording, wraps the samples
-   in a WAV in memory and calls your CLIProxyAPI Responses endpoint once.
-   My setup uses OpenAI’s GPT-6.3 Astra. **Audio leaves your network.**
-   It requests `service_tier: "priority"` and low reasoning effort.
-   The provider decides which tier actually runs. Inference begins after
-   stop and returns a single transcript. The relay requests `store: false`.
-   Your proxy may keep recordings or
-   transcripts in logs, temporary files, backups or quoted error messages.
+   past the limit. Ordinary streaming never calls the model on an incomplete
+   upload.
+3. By default, the relay checks the completed recording on Stop and sends
+   it to the CLIProxyAPI Responses endpoint in a single request. Turning on
+   **Transcribe during pauses** lets the relay start sending audio to OpenAI
+   before Stop. It sends up to two early pieces and one remaining piece.
+   Cancelling cannot recall earlier calls. **Audio leaves your network.**
+   Each request to Astra includes a WAV built
+   in memory, `service_tier: "priority"`, low reasoning effort and
+   `store: false`. The provider decides which tier actually runs.
+   Your proxy may keep recordings or transcripts in logs, temporary files,
+   backups or quoted error messages.
    Check retention on your own proxy and with your provider.
 4. Jex applies the usual local formatting and corrections. Plain mode uses
    pauses for punctuation. Verbatim asks for `[pause]` and `[laughs]`.
@@ -80,9 +83,10 @@ run `node ios/relay/check-stream.mjs` with Node 24 and Xcode installed.
 This compiles the same [Swift uploader](../HEXShared/AstraUpload.swift)
 used by the app and talks to the relay handler on localhost. The client
 waits for the receiver to acknowledge six synthetic blocks individually
-before it can send the final bytes. The test checks sample order, style
-and a single call to a test transcriber. It uses no microphone, credentials,
-Tailscale or external services.
+before it can send the final bytes. It also sends a phrase followed by
+quiet and waits for the relay to start a test transcriber **before** it
+sends the last piece. The test checks sample order, style and the assembled
+response. It uses no microphone, credentials, Tailscale or external services.
 
 ## 2. Set up the relay
 
@@ -182,11 +186,19 @@ hidden if the file is missing or the endpoint is invalid.
    dictating after stop. With an updated relay, speak for several seconds
    and watch for a cloud with an up arrow. Try cancelling mid-recording and check
    that no model call was made.
-4. Enable Incognito and expect a phone icon and no diagnostic report.
+4. Optionally enable **Transcribe during pauses**. Confirm that you accept
+   sending speech to OpenAI during capture, including phrases you may later
+   cancel. Say a sentence, leave a clear pause and say a second sentence.
+   Look for a filled cloud with an up arrow. Check **Astra diagnostics** for
+   how many requests started before Stop. Speaking without a pause may
+   produce one call after Stop. A failed part falls back to the complete
+   recording on the phone.
+5. Enable Incognito and expect a phone icon and no diagnostic report.
    Turn Incognito off, disconnect Tailscale and repeat. A slashed cloud
    means local recognition took over after a failed remote attempt.
-   Turn off Astra to clear both choices and local reports. Removing the
-   plist and regenerating the project hides both switches in your next build.
+   Turning off streaming also turns off phrase transcription. Turning off
+   Astra clears both choices and local reports. Removing the plist and
+   regenerating the project hides the switches in your next build.
 
 ### Check an attempt
 
@@ -223,11 +235,11 @@ uploads, including cancelled streams, can still have a relay timing event.
 
 ## 4. Implement another client
 
-The relay listens on `/v1/dictate`. Both upload modes send
+The relay listens on `/v1/dictate`. All modes send
 `Content-Type: application/octet-stream` over HTTPS. The audio is 16 kHz
 mono signed PCM16, little-endian, with no WAV header. Send 9,600 to
 960,000 audio bytes in whole samples (0.3 to 30 seconds). A successful
-response is HTTP 200 with `{"text":"…"}`. Treat other responses as a
+response is HTTP 200 with a nonempty `text` field. Treat other responses as a
 local fallback. The reference server accepts only its configured phones.
 Building another client doesn't give it access to that server.
 
@@ -256,7 +268,44 @@ The app checks once when enabling the switch. No polling is needed.
 The relay buffers up to 960,000 audio bytes and 33 trailer bytes in memory.
 It cuts off a stalled upload after five idle seconds or 35 seconds total,
 then allows 10 seconds for inference. The phone caps the streaming request
-at 47 seconds. Both modes share one slot and six starts per rolling minute,
+at 47 seconds. All modes share one slot and six starts per rolling minute,
 including cancelled uploads. Jex never retries a failed upload. For a very
 short clip that finishes before any upload has started, Jex can still send
 one whole recording after stop.
+
+### Transcribe during pauses
+
+This third, separate opt-in lets Astra start **before Stop**. Existing iOS
+settings and ordinary streaming requests never select it. An early phrase
+can already have reached OpenAI and the proxy even if you later cancel,
+change focus or style, exceed the recording limit or lose the connection.
+The proxy may retain that audio or text. Aborting stops outstanding work
+and discards partial results. It cannot recall earlier requests.
+
+1. Ask for `X-Jex-Stream: pcm16-phrases-v1` on a bodyless GET. Require
+   `{"ready":true,"streaming":true,"phrases":true}` before enabling.
+2. Send one chunked POST with the same version header, plus
+   `X-Jex-Style: plain` or `verbatim`. The PCM and stop trailer are the
+   same as `pcm16-v1`. The initial style must match the final style.
+3. The relay examines 20 ms frames for speech followed by quiet. It waits
+   for a 600 ms pause in short pieces, 440 ms from four seconds and
+   320 ms from seven seconds. It leaves quiet on both sides of each
+   cut. Packet boundaries never determine where words are split.
+4. Up to two early calls run one at a time. After a valid stop the
+   remaining speech can run alongside the last pending call. If only
+   quiet remains, the relay can use work already done. With no clear
+   pause, Astra gets one recording after stop. Every call uses the
+   same model, prompt for the chosen style, priority tier and 10 s timeout.
+   This mode shares the usual one recording slot, six starts per minute,
+   30 s audio cap, 5 s idle limit and 35 s upload deadline.
+5. One successful response contains the assembled `text` and a `phrases`
+   object. Its integer fields also appear on the relay event. `calls`
+   counts model requests, `early` counts those started before stop and
+   `overlapMs` measures time those requests ran during upload. The relay
+   reports the remaining wait in `upstreamMs`. A failed piece fails the
+   whole request. Jex then uses the original recording locally.
+
+Each piece has its own context. Punctuation can differ across a pause,
+and a quiet speaker or background noise can affect pause detection.
+Words spoken right up to Stop still need a model call. Count up to three
+requests per recording against your provider allowance.

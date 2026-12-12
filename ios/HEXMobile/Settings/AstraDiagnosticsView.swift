@@ -66,7 +66,7 @@ struct AstraDiagnosticsView: View {
             .refreshable { reports = lab.recent }
             .task(id: checking) {
                 guard checking else { return }
-                let ready = await lab.ready(streaming: lab.streamsAudio)
+                let ready = await lab.ready(streaming: lab.streamsAudio, phrases: lab.transcribesPhrases)
                 guard !Task.isCancelled else { return }
                 result = ready ? String(localized: "Relay ready") : String(localized: "Check Tailscale and the phone allowlist, then try again.")
                 checking = false
@@ -89,6 +89,9 @@ struct AstraDiagnosticsView: View {
                 .compactMap { $0 }.joined(separator: " · "))
             if report.namedField == false { Text("iOS supplied no field ID at start") }
             if report.wantsStream && report.mode == .clip { Text("Streaming was requested") }
+            if let stats = record.phrases {
+                Text("Astra calls \(stats.calls) · Started before stop \(stats.early) · Overlap \(stats.overlapMs) ms")
+            }
             Text("Audio \(report.audioMs) ms · Decision \(report.decisionMs) ms · Total after stop \(report.resultMs) ms")
             Text(verbatim: "#\(report.reference) · \(report.build)")
                 .font(.caption.monospaced())
@@ -118,6 +121,7 @@ private extension AstraReport.Mode {
     var title: String {
         switch self {
         case .stream: String(localized: "Streamed")
+        case .phrases: String(localized: "Phrase mode")
         case .clip: String(localized: "Sent after stop")
         case .none: String(localized: "No upload")
         }

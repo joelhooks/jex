@@ -69,6 +69,83 @@ final class AstraStreamTests: XCTestCase {
         XCTAssertNil(lab.startStream(file: file, allowed: { true }, status: { _ in }))
     }
 
+    func testPhrasesNeedTheirOwnConsentAndCapabilityAndCannotUpgradeAnActiveUpload() async throws {
+        lab.transcribesPhrases = true
+        XCTAssertFalse(lab.transcribesPhrases)
+        lab.streamsAudio = true
+        XCTAssertFalse(lab.transcribesPhrases)
+        lab.transport = { request in
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertNil(request.httpBody)
+            XCTAssertNil(request.httpBodyStream)
+            XCTAssertNil(request.value(forHTTPHeaderField: "X-Jex-Style"))
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-Jex-Stream"), "pcm16-phrases-v1")
+            return Data(#"{"ready":true,"streaming":true}"#.utf8)
+        }
+        let oldRelay = await lab.ready(phrases: true)
+        XCTAssertFalse(oldRelay)
+        lab.transport = { _ in Data(#"{"ready":true,"streaming":true,"phrases":true}"#.utf8) }
+        let upgraded = await lab.ready(phrases: true)
+        XCTAssertTrue(upgraded)
+        XCTAssertFalse(lab.transcribesPhrases)
+
+        let existing = try XCTUnwrap(lab.startStream(file: file, allowed: { true }, status: { _ in }))
+        defer { existing.cancel() }
+        lab.transcribesPhrases = true
+        XCTAssertEqual(existing.mode, .onStop)
+        XCTAssertTrue(AstraDictation(defaults: defaults, relay: url).transcribesPhrases)
+        XCTAssertNil(lab.startStream(file: file, allowed: { false }, status: { _ in }))
+        defaults.set(true, forKey: KeyboardIncognito.key)
+        XCTAssertNil(lab.startStream(file: file, allowed: { true }, status: { _ in }))
+        defaults.set(false, forKey: KeyboardIncognito.key)
+        lab.streamsAudio = false
+        lab.streamsAudio = true
+        XCTAssertFalse(lab.transcribesPhrases)
+        lab.transcribesPhrases = true
+        lab.isEnabled = false
+        lab.isEnabled = true
+        lab.streamsAudio = true
+        XCTAssertFalse(lab.transcribesPhrases)
+    }
+
+    func testPhraseRevocationOrStyleChangeAbortsWithoutCommittingOrRetrying() async throws {
+        try write(first)
+        lab.streamsAudio = true
+        for reason in 0..<4 {
+            lab.transcribesPhrases = true
+            var calls = 0
+            var cancelled = false
+            var status: AstraStatus?
+            lab.transport = { request in
+                calls += 1
+                XCTAssertEqual(request.value(forHTTPHeaderField: "X-Jex-Style"), "plain")
+                XCTAssertEqual(request.value(forHTTPHeaderField: "X-Jex-Stream"), "pcm16-phrases-v1")
+                defer { cancelled = Task.isCancelled }
+                try await Task.sleep(for: .seconds(8))
+                return Data(#"{"text":"late"}"#.utf8)
+            }
+            let stream = try XCTUnwrap(lab.startStream(file: file, allowed: { true }, status: { status = $0 }))
+            try await eventually { calls == 1 }
+            XCTAssertEqual(status, .phrases)
+            stream.styleChanged(verbatim: false) { _ in XCTFail("Same prompt should keep streaming") }
+            switch reason {
+            case 0: lab.transcribesPhrases = false
+            case 1: stream.styleChanged(verbatim: true) { status = $0 }
+            case 2: break // Even an unannounced style change at stop must fail closed.
+            default:
+                lab.transcribesPhrases = false
+                try await eventually { stream.failure == .onDevice }
+                lab.transcribesPhrases = true
+            }
+            let result = try await lab.transcript(file: file, seconds: 0.5, verbatim: reason == 2,
+                stream: stream, status: { status = $0 }, allowed: { true })
+            XCTAssertNil(result)
+            XCTAssertEqual(status, reason == 1 || reason == 2 ? .interrupted : .onDevice)
+            try await eventually { cancelled }
+            XCTAssertEqual(calls, 1)
+        }
+    }
+
     func testOnlyPCMDataFromGrowingFileAndPaddedHeaders() async throws {
         let writer = try KeyboardPCMFile(url: file, inputSampleRate: 16_000)
         writer.append(first)
@@ -168,8 +245,20 @@ final class AstraStreamTests: XCTestCase {
         try await checkUpload(finalBlock: Data(repeating: 42, count: 279_360))
     }
 
-    private func checkUpload(finalBlock: Data) async throws {
+    func testPhrasesCommitOneRequestAndReportTheActualWorkBeforeStop() async throws {
+        try await checkUpload(finalBlock: Data(repeating: 9, count: 144_000), phrases: true)
+        let record = try XCTUnwrap(lab.recent.first)
+        XCTAssertEqual(record.report.mode, .phrases)
+        XCTAssertEqual(record.report.outcome, .astra)
+        XCTAssertEqual(record.phrases, AstraPhraseStats(early: 1, calls: 2, overlapMs: 2450))
+        XCTAssertFalse(AstraPhraseStats(early: 2, calls: 1, overlapMs: 1).isValid)
+        XCTAssertFalse(AstraPhraseStats(early: 3, calls: 4, overlapMs: 1).isValid)
+        XCTAssertFalse(AstraPhraseStats(early: 0, calls: 1, overlapMs: 36_000).isValid)
+    }
+
+    private func checkUpload(finalBlock: Data, phrases: Bool = false) async throws {
         lab.streamsAudio = true
+        lab.transcribesPhrases = phrases
         var routes = [AstraStatus]()
         var calls = 0
         var received = Data()
@@ -177,9 +266,9 @@ final class AstraStreamTests: XCTestCase {
             calls += 1
             XCTAssertEqual(request.url, self.url)
             XCTAssertEqual(request.httpMethod, "POST")
-            XCTAssertNil(request.value(forHTTPHeaderField: "X-Jex-Style"))
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-Jex-Style"), phrases ? "verbatim" : nil)
             XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
-            XCTAssertEqual(request.value(forHTTPHeaderField: "X-Jex-Stream"), "pcm16-v1")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-Jex-Stream"), phrases ? "pcm16-phrases-v1" : "pcm16-v1")
             let input = try XCTUnwrap(request.httpBodyStream)
             input.open()
             defer { input.close() }
@@ -196,25 +285,31 @@ final class AstraStreamTests: XCTestCase {
                     try await Task.sleep(for: .milliseconds(5))
                 }
             }
+            if phrases {
+                return Data(#"{"text":"A lighthouse.","phrases":{"early":1,"calls":2,"overlapMs":2450}}"#.utf8)
+            }
             return Data(#"{"text":"A lighthouse."}"#.utf8)
         }
         let writer = try KeyboardPCMFile(url: file, inputSampleRate: 16_000)
         writer.append(first)
-        let stream = try XCTUnwrap(lab.startStream(file: file, allowed: { true }, status: { routes.append($0) }))
+        let attempt = AstraAttempt(lab: lab, context: .init(source: .keyboard))
+        let stream = try XCTUnwrap(lab.startStream(file: file, verbatim: phrases, attempt: attempt,
+                                                   allowed: { true }, status: { routes.append($0) }))
         try await eventually { received.count >= 9_600 }
         XCTAssertEqual(received, first.prefix(received.count))
-        XCTAssertEqual(routes, [.streaming])
+        XCTAssertEqual(routes, [phrases ? .phrases : .streaming])
         stream.freeze()
         writer.append(second)
         writer.append(finalBlock)
         try writer.finish()
         let duration = Double(first.count + second.count + finalBlock.count) / 32_000
         let result = try await lab.transcript(file: file, seconds: duration, verbatim: true,
-                                               stream: stream, status: { routes.append($0) }, allowed: { true })
+                                               stream: stream, attempt: attempt, status: { routes.append($0) }, allowed: { true })
+        attempt?.finish(completed: result != nil)
         let committed = first + second + finalBlock + Data([1])
         XCTAssertEqual(received, committed + Data(SHA256.hash(data: committed)))
         XCTAssertEqual(calls, 1)
-        XCTAssertEqual(routes, [.streaming, .sending, .astra])
+        XCTAssertEqual(routes, [phrases ? .phrases : .streaming, .sending, .astra])
         XCTAssertEqual(result, "A lighthouse.")
     }
 
