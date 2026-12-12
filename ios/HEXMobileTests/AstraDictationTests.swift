@@ -118,6 +118,31 @@ final class AstraDictationTests: XCTestCase {
         }
     }
 
+    func testWholeClipReadsEverySampleEvenWhenCoreAudioReturnsShortBuffers() async throws {
+        var lab = AstraDictation(defaults: defaults, relay: relay)
+        lab.isEnabled = true
+        let streamOfBytes = Data((0..<960_002).map { UInt8(truncatingIfNeeded: $0 &* 37 &+ ($0 >> 9)) })
+        for frames in [4_799, 4_800, 16_385, 32_000, 151_680, 479_999, 480_000, 480_001] {
+            let writer = try KeyboardPCMFile(url: file, inputSampleRate: 16_000)
+            let expected = Data(streamOfBytes.prefix(frames * 2))
+            writer.append(expected)
+            XCTAssertEqual(try writer.finish(), Int64(frames))
+            var calls = 0
+            lab.transport = { request in
+                calls += 1
+                XCTAssertEqual(request.httpBody, expected, "\(frames) frames")
+                return Data(#"{"text":"complete"}"#.utf8)
+            }
+            // Elapsed capture time can differ slightly from the actual number
+            // of samples. Enforce the size limits on the file independently.
+            let seconds = min(30.0, max(0.30, Double(frames) / 16_000))
+            let result = try await lab.transcript(file: file, seconds: seconds, verbatim: false, allowed: { true })
+            let inBounds = (4_800...480_000).contains(frames)
+            XCTAssertEqual(calls, inBounds ? 1 : 0, "\(frames) frames")
+            XCTAssertEqual(result, inBounds ? "complete" : nil, "\(frames) frames")
+        }
+    }
+
     func testFailureFallsBackOnceAndCancellationPropagates() async throws {
         var lab = AstraDictation(defaults: defaults, relay: relay)
         lab.isEnabled = true

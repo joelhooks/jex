@@ -166,12 +166,28 @@ struct AstraDictation {
     nonisolated private static func samples(_ url: URL) async throws -> Data? {
         let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatInt16, interleaved: false)
         let format = file.processingFormat
-        guard format.sampleRate == 16_000, format.channelCount == 1, (4800...480_000).contains(file.length),
-              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(file.length))
-        else { return nil }
-        try file.read(into: buffer)
-        guard buffer.frameLength == buffer.frameCapacity, let samples = buffer.int16ChannelData else { return nil }
-        return Data(bytes: samples[0], count: Int(buffer.frameLength) * 2)
+        let frames = file.length
+        guard format.sampleRate == 16_000, format.channelCount == 1, (4_800...480_000).contains(frames) else {
+            return nil
+        }
+        // Core Audio may return a short read even when there are more samples.
+        // Drain the file in bounded chunks. Only the complete PCM can be used
+        // for the stream's final digest or a whole-clip upload.
+        var remaining = AVAudioFrameCount(frames)
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: min(remaining, 16_384)) else {
+            return nil
+        }
+        var pcm = Data(capacity: Int(frames) * MemoryLayout<Int16>.size)
+        while remaining > 0 {
+            try Task.checkCancellation()
+            let requested = min(remaining, buffer.frameCapacity)
+            try file.read(into: buffer, frameCount: requested)
+            let count = buffer.frameLength
+            guard count > 0, count <= requested, let samples = buffer.int16ChannelData else { return nil }
+            pcm.append(UnsafeBufferPointer(start: samples[0], count: Int(count)))
+            remaining -= count
+        }
+        return pcm
     }
 
     nonisolated private static func send(_ request: URLRequest) async throws -> Data {

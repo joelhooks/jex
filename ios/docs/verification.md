@@ -28,8 +28,11 @@ What the simulator proves and what only a physical iPhone can.
   a test transport in `AstraDictationTests`, `AstraRoutingTests`, `AstraStreamTests`
   and `DictationStateMachineTests`. They cover auto-start, unnamed and changing
   fields, shortcuts, handoff permits, sample order, commit digest, cancellation,
-  local fallback, icon hit targets and the bounded report schema. On an enrolled
-  phone, use **Settings › Labs › Astra diagnostics › Check relay**, then try a
+  local fallback, icon hit targets and the bounded report schema. Multi-second
+  fixtures check that a short Core Audio read cannot truncate or cancel a valid
+  recording. Tests compare all samples through the 30-second limit and the full
+  digest of a streamed clip. On an enrolled phone, use **Settings › Labs ›
+  Astra diagnostics › Check relay**, then try a
   tap and an auto-start with streaming off and on. Match each checked cloud to
   a report and one inference. Confirm Incognito adds no report. Disconnect
   Tailscale and confirm local text, a slashed cloud and a local failure record.

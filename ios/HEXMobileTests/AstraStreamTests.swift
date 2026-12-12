@@ -127,6 +127,15 @@ final class AstraStreamTests: XCTestCase {
         writer.close()
         let tail = try await reader.samples(after: uploaded.count)
         XCTAssertEqual(uploaded + tail, expected)
+        var calls = 0
+        lab.transport = { request in
+            calls += 1
+            XCTAssertEqual(request.httpBody, expected)
+            return Data(#"{"text":"app"}"#.utf8)
+        }
+        let text = try await lab.transcript(file: file, seconds: 2.4, verbatim: false, allowed: { true })
+        XCTAssertEqual(calls, 1)
+        XCTAssertEqual(text, "app")
     }
 
     func testWarmPermissionIsBoundToTheJobAndTheCapturedBytes() async throws {
@@ -150,6 +159,16 @@ final class AstraStreamTests: XCTestCase {
     }
 
     func testUploadStartsBeforeStopAndCommitsFinalSamplesAndStyleOnce() async throws {
+        try await checkUpload(finalBlock: Data())
+    }
+
+    func testLongStreamCommitsTheCompleteRecordingAfterShortFileReads() async throws {
+        // A 9.48 s clip exercises short reads of the finalized file and
+        // a pending upload larger than the in-memory pipe.
+        try await checkUpload(finalBlock: Data(repeating: 42, count: 279_360))
+    }
+
+    private func checkUpload(finalBlock: Data) async throws {
         lab.streamsAudio = true
         var routes = [AstraStatus]()
         var calls = 0
@@ -187,10 +206,12 @@ final class AstraStreamTests: XCTestCase {
         XCTAssertEqual(routes, [.streaming])
         stream.freeze()
         writer.append(second)
+        writer.append(finalBlock)
         try writer.finish()
-        let result = try await lab.transcript(file: file, seconds: 0.75, verbatim: true,
+        let duration = Double(first.count + second.count + finalBlock.count) / 32_000
+        let result = try await lab.transcript(file: file, seconds: duration, verbatim: true,
                                                stream: stream, status: { routes.append($0) }, allowed: { true })
-        let committed = first + second + Data([1])
+        let committed = first + second + finalBlock + Data([1])
         XCTAssertEqual(received, committed + Data(SHA256.hash(data: committed)))
         XCTAssertEqual(calls, 1)
         XCTAssertEqual(routes, [.streaming, .sending, .astra])
