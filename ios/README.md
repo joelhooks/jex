@@ -19,6 +19,10 @@ to check the route. **Labs → Astra diagnostics** shows the latest attempts
 and the same content-free timings that go to your private relay. Jex removes
 each capture file after inference, cancellation, or failure.
 
+[Work context](relay/README.md#work-context) is a separate opt-in. It gives
+Astra names and project details from a file on your relay and allows up to
+60 seconds of audio. The private profile stays out of the app and source.
+
 This README is the map. Signing details live in [`Signing/README.md`](Signing/README.md), optional
 neural LM notes live in [`NeuralLM/README.md`](NeuralLM/README.md), and each area's spec lives in
 `docs/`.

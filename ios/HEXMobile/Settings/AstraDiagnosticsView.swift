@@ -66,9 +66,15 @@ struct AstraDiagnosticsView: View {
             .refreshable { reports = lab.recent }
             .task(id: checking) {
                 guard checking else { return }
-                let ready = await lab.ready(streaming: lab.streamsAudio, phrases: lab.transcribesPhrases)
+                let work = lab.usesWorkContext
+                let ready = await lab.ready(streaming: lab.streamsAudio, phrases: lab.transcribesPhrases, context: work)
                 guard !Task.isCancelled else { return }
-                result = ready ? String(localized: "Relay ready") : String(localized: "Check Tailscale and the phone allowlist, then try again.")
+                if work {
+                    result = ready ? String(localized: "Relay and work profile ready")
+                        : String(localized: "Check the relay connection and work profile.")
+                } else {
+                    result = ready ? String(localized: "Relay ready") : String(localized: "Check Tailscale and the phone allowlist, then try again.")
+                }
                 checking = false
             }
         }
@@ -89,6 +95,10 @@ struct AstraDiagnosticsView: View {
                 .compactMap { $0 }.joined(separator: " · "))
             if report.namedField == false { Text("iOS supplied no field ID at start") }
             if report.wantsStream && report.mode == .clip { Text("Streaming was requested") }
+            if let applied = record.contextApplied {
+                Label(applied ? String(localized: "Work context used") : String(localized: "Work context unavailable"),
+                      systemImage: applied ? "checkmark.circle" : "exclamationmark.circle")
+            }
             if let stats = record.phrases {
                 Text("Astra calls \(stats.calls) · Started before stop \(stats.early) · Overlap \(stats.overlapMs) ms")
             }

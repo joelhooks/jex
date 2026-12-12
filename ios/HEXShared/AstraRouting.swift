@@ -1,8 +1,8 @@
 import CryptoKit
 import UIKit
 
-/// How a capture began. This travels on the warm bridge for diagnostics only.
-/// Only an explicit allow at both ends of that job can authorize an upload.
+/// How a capture began. The warm bridge can carry a fixed writing hint,
+/// but only an explicit allow at both ends of that job authorizes an upload.
 nonisolated struct AstraContext: Codable, Equatable, Sendable {
     enum Source: String, Codable, Sendable, CaseIterable {
         case app, shortcut, keyboard, keyboardAuto, warm, warmAuto, handoff
@@ -11,6 +11,7 @@ nonisolated struct AstraContext: Codable, Equatable, Sendable {
     let source: Source
     var namedField: Bool?
     var block: AstraStatus?
+    var work: AstraWork?
 }
 
 /// Keep document IDs inside the extension. Some editors expose ordinary input
@@ -24,10 +25,11 @@ struct AstraField: Equatable {
     let content: UITextContentType?
     let secure: Bool?
     let block: AstraStatus?
+    let work: AstraWork
 
     init(appearance: UUID, document: UUID?, visible: Bool, fullAccess: Bool,
          secure: Bool?, content: UITextContentType?, keyboard: UIKeyboardType?,
-         lab: AstraDictation = AstraDictation()) {
+         returnKey: UIReturnKeyType? = nil, lab: AstraDictation = AstraDictation()) {
         self.appearance = appearance
         self.document = document
         self.keyboard = keyboard
@@ -44,6 +46,19 @@ struct AstraField: Equatable {
             block = .protectedField
         } else {
             block = nil
+        }
+        // iOS exposes editor traits, not a reliable host app identity. Don't
+        // infer an app from the document or read any surrounding text.
+        if block != nil || lab.work == .off {
+            work = .off
+        } else if keyboard == .webSearch || returnKey == .search || returnKey == .google || returnKey == .yahoo {
+            work = .search
+        } else if keyboard == .twitter {
+            work = .post
+        } else if returnKey == .send {
+            work = .message
+        } else {
+            work = .general
         }
     }
 }
@@ -62,7 +77,7 @@ final class AstraKeyboardRoute {
         document = field.document
         context = AstraContext(source: warm ? (automatic ? .warmAuto : .warm)
                                            : (automatic ? .keyboardAuto : .keyboard),
-                               namedField: field.document != nil, block: field.block)
+                               namedField: field.document != nil, block: field.block, work: field.work)
     }
 
     @discardableResult
@@ -94,6 +109,7 @@ extension AstraDictation {
         let time: TimeInterval
         let match: Data
         var started: Bool
+        var work: AstraWork?
 
         static func match(_ job: String, _ document: UUID) -> Data {
             Data(SHA256.hash(data: Data((job + document.uuidString).utf8)))
@@ -113,7 +129,8 @@ extension AstraDictation {
     func prepareHandoff(job: String, field: AstraField, now: TimeInterval) {
         clearHandoff()
         guard maySend, field.block == nil, let document = field.document, UUID(uuidString: job) != nil else { return }
-        let permit = Handoff(job: job, time: now, match: Handoff.match(job, document), started: false)
+        let permit = Handoff(job: job, time: now, match: Handoff.match(job, document), started: false,
+                             work: field.work)
         defaults?.set(try? JSONEncoder().encode(permit), forKey: Self.handoffKey)
     }
 
@@ -125,11 +142,15 @@ extension AstraDictation {
         return true
     }
 
+    var handoffWork: AstraWork { handoff?.work ?? .off }
+
     func stopHandoff(job: String, field: AstraField, now: TimeInterval) -> Bool {
         guard let permit = handoff, permit.job == job else { return false }
         clearHandoff()
         guard maySend, permit.started, field.block == nil, let document = field.document,
-              (0...(KeyboardLaunchRequest.handoffWindow + 30)).contains(now - permit.time) else { return false }
+              permitsWork(permit.work ?? .off),
+              (0...(KeyboardLaunchRequest.handoffWindow + (permit.work ?? .off).maxSeconds)).contains(now - permit.time)
+        else { return false }
         return permit.match == Handoff.match(job, document)
     }
 }

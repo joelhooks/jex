@@ -143,6 +143,29 @@ final class AstraDictationTests: XCTestCase {
         }
     }
 
+    func testWorkWholeClipBoundsBothElapsedTimeAndFinalSampleCount() async throws {
+        var lab = AstraDictation(defaults: defaults, relay: relay)
+        lab.isEnabled = true
+        lab.usesWorkContext = true
+        for (duration, frames, allowed) in [(31.222, 499_552, true), (60.0, 960_000, true),
+                                            (60.0, 960_001, false), (60.01, 960_000, false)] {
+            let writer = try KeyboardPCMFile(url: file, inputSampleRate: 16_000)
+            writer.append(Data(repeating: 11, count: frames * 2))
+            try writer.finish()
+            var calls = 0
+            lab.transport = { request in
+                calls += 1
+                XCTAssertEqual(request.httpBody?.count, frames * 2)
+                XCTAssertEqual(request.value(forHTTPHeaderField: "X-Jex-Context"), "work-v1")
+                XCTAssertNil(request.value(forHTTPHeaderField: "X-Jex-Destination"))
+                return Data(#"{"text":"Ready","context":false}"#.utf8)
+            }
+            let text = try await lab.transcript(file: file, seconds: duration, verbatim: false, allowed: { true })
+            XCTAssertEqual(calls, allowed ? 1 : 0)
+            XCTAssertEqual(text, allowed ? "Ready" : nil)
+        }
+    }
+
     func testFailureFallsBackOnceAndCancellationPropagates() async throws {
         var lab = AstraDictation(defaults: defaults, relay: relay)
         lab.isEnabled = true

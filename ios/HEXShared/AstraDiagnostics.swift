@@ -9,7 +9,8 @@ nonisolated struct AstraPhraseStats: Codable, Equatable, Sendable {
 
     var isValid: Bool {
         (0...2).contains(early) && (1...3).contains(calls)
-            && (early...early + 1).contains(calls) && (0...35_000).contains(overlapMs)
+            && (early...early + 1).contains(calls) && (0...65_000).contains(overlapMs)
+            && (early != 0 || overlapMs == 0)
     }
 }
 
@@ -37,12 +38,14 @@ nonisolated struct AstraReport: Codable, Equatable, Sendable {
 /// share the same trace. The clock starts at stop, before any network wait.
 @MainActor
 final class AstraAttempt {
+    let work: AstraWork
     private let attempt = UInt32.random(in: .min ... .max)
     private let context: AstraContext
     private let lab: AstraDictation
     private let wantsStream: Bool
     private var mode = AstraReport.Mode.none
     private var phraseStats: AstraPhraseStats?
+    private var contextApplied: Bool?
     private var http = 0
     private var stoppedAt: TimeInterval?
     private var audioMs = 0
@@ -54,6 +57,8 @@ final class AstraAttempt {
         guard lab.maySend, context.block == nil else { return nil }
         self.lab = lab
         self.context = context
+        // Older bridge commands lack the new consent snapshot.
+        work = context.work ?? .off
         wantsStream = lab.streamsAudio
     }
 
@@ -76,8 +81,12 @@ final class AstraAttempt {
     }
 
     func received(_ stats: AstraPhraseStats) {
-        guard mode == .phrases, stats.isValid else { return }
+        guard mode == .phrases, stats.isValid, work != .off || stats.overlapMs <= 35_000 else { return }
         phraseStats = stats
+    }
+
+    func receivedWorkContext(_ applied: Bool) {
+        if work != .off { contextApplied = applied }
     }
 
     func stop(seconds: Double) {
@@ -114,7 +123,7 @@ final class AstraAttempt {
                                source: context.source, namedField: context.namedField,
                                wantsStream: wantsStream, mode: mode, outcome: outcome,
                                http: http, audioMs: audioMs, decisionMs: decisionMs,
-                               resultMs: elapsed, completed: completed), phrases: phraseStats)
+                               resultMs: elapsed, completed: completed), phrases: phraseStats, contextApplied: contextApplied)
     }
 }
 
@@ -126,6 +135,7 @@ extension AstraDictation {
         let at: Date
         let report: AstraReport
         let phrases: AstraPhraseStats?
+        let contextApplied: Bool?
         var id: UInt32 { report.attempt }
     }
 
@@ -139,9 +149,10 @@ extension AstraDictation {
         defaults?.removeObject(forKey: Self.reportKey)
     }
 
-    func record(_ report: AstraReport, phrases: AstraPhraseStats? = nil) {
+    func record(_ report: AstraReport, phrases: AstraPhraseStats? = nil, contextApplied: Bool? = nil) {
         guard maySend, let relay, let defaults else { return }
-        let records = [Recent(at: Date(), report: report, phrases: phrases)] + recent.prefix(Self.reportLimit - 1)
+        let records = [Recent(at: Date(), report: report, phrases: phrases, contextApplied: contextApplied)]
+            + recent.prefix(Self.reportLimit - 1)
         if let data = try? JSONEncoder().encode(records) { defaults.set(data, forKey: Self.reportKey) }
         guard let reportTransport, let body = try? JSONEncoder().encode(report) else { return }
         var request = URLRequest(url: relay.appendingPathComponent("metrics"))

@@ -19,6 +19,9 @@ struct ExperimentsSettingsPage: View {
     @State private var confirmingPhrases = false
     @State private var checkingPhrases = false
     @State private var phrasesUnavailable = false
+    @State private var confirmingWork = false
+    @State private var checkingWork = false
+    @State private var workUnavailable = false
     @State private var confirmingTouchReset = false
 
     private func toggleBinding(_ get: @escaping () -> Bool, _ set: @escaping (Bool) -> Void) -> Binding<Bool> {
@@ -90,6 +93,42 @@ struct ExperimentsSettingsPage: View {
         }
     }
 
+    private var workRow: some View {
+        SettingsToggleRow(
+            title: String(localized: "Work context"),
+            detail: checkingWork ? String(localized: "Checking the work profile…")
+                : String(localized: "Use your relay’s names, projects and technical terms. Dictate for up to 60 seconds."),
+            isOn: toggleBinding({ AstraDictation().usesWorkContext }, { on in
+                if on { confirmingWork = true } else { AstraDictation().usesWorkContext = false }
+            })
+        )
+        .disabled(checkingWork || checkingStream || checkingPhrases)
+        .task(id: checkingWork) {
+            guard checkingWork else { return }
+            let lab = AstraDictation()
+            let ready = await lab.ready(streaming: lab.streamsAudio, phrases: lab.transcribesPhrases, context: true)
+            guard !Task.isCancelled else { return }
+            checkingWork = false
+            if ready && lab.isEnabled {
+                lab.usesWorkContext = true
+                revision += 1
+            } else {
+                workUnavailable = true
+            }
+        }
+        .alert("Share your work profile with OpenAI?", isPresented: $confirmingWork) {
+            Button("Cancel", role: .cancel) {}
+            Button("Turn On") { checkingWork = true }
+        } message: {
+            Text(AstraDictation.workDisclosure)
+        }
+        .alert("Work context unavailable", isPresented: $workUnavailable) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Check Tailscale and the work profile on your relay. Astra can still transcribe without it.")
+        }
+    }
+
     private var streamRow: some View {
         SettingsToggleRow(
             title: String(localized: "Stream while speaking"),
@@ -99,7 +138,7 @@ struct ExperimentsSettingsPage: View {
                 if on { confirmingStream = true } else { AstraDictation().streamsAudio = false }
             })
         )
-        .disabled(checkingStream || checkingPhrases)
+        .disabled(checkingStream || checkingPhrases || checkingWork)
         .task(id: checkingStream) {
             guard checkingStream else { return }
             let ready = await AstraDictation().ready(streaming: true)
@@ -116,7 +155,7 @@ struct ExperimentsSettingsPage: View {
             Button("Cancel", role: .cancel) {}
             Button("Turn On") { checkingStream = true }
         } message: {
-            Text("Your server receives up to 30 seconds as you speak, even if you cancel. Only finished short recordings go to OpenAI. Your proxy may keep audio or text. Incognito stays on this iPhone.")
+            Text(AstraDictation().streamDisclosure)
         }
         .alert("Streaming unavailable", isPresented: $streamUnavailable) {
             Button("OK", role: .cancel) {}
@@ -134,7 +173,7 @@ struct ExperimentsSettingsPage: View {
                 if on { confirmingPhrases = true } else { AstraDictation().transcribesPhrases = false }
             })
         )
-        .disabled(checkingPhrases)
+        .disabled(checkingPhrases || checkingWork)
         .task(id: checkingPhrases) {
             guard checkingPhrases else { return }
             let lab = AstraDictation()
@@ -152,7 +191,7 @@ struct ExperimentsSettingsPage: View {
             Button("Cancel", role: .cancel) {}
             Button("Turn On") { checkingPhrases = true }
         } message: {
-            Text(AstraDictation.phraseDisclosure)
+            Text(AstraDictation().phraseDisclosure)
         }
         .alert("Phrase transcription unavailable", isPresented: $phrasesUnavailable) {
             Button("OK", role: .cancel) {}
@@ -174,7 +213,7 @@ struct ExperimentsSettingsPage: View {
                         if on { confirmingAstra = true } else { AstraDictation().isEnabled = false }
                     })
                 )
-                .disabled(checkingAstra || checkingStream || checkingPhrases)
+                .disabled(checkingAstra || checkingStream || checkingPhrases || checkingWork)
                 .task(id: checkingAstra) {
                     guard checkingAstra else { return }
                     let ready = await AstraDictation().ready()
@@ -200,6 +239,8 @@ struct ExperimentsSettingsPage: View {
                 }
                 SettingsDivider()
                 if astraEnabled {
+                    workRow
+                    SettingsDivider()
                     streamRow
                     SettingsDivider()
                     if AstraDictation().streamsAudio {

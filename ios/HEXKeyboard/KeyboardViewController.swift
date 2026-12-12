@@ -80,7 +80,8 @@ final class KeyboardViewController: UIInputViewController {
     private var astraField: AstraField {
         AstraField(appearance: appearance, document: currentDocument, visible: isShown && !isRetired,
                    fullAccess: hasFullAccess, secure: textDocumentProxy.isSecureTextEntry,
-                   content: textDocumentProxy.textContentType, keyboard: textDocumentProxy.keyboardType)
+                   content: textDocumentProxy.textContentType, keyboard: textDocumentProxy.keyboardType,
+                   returnKey: textDocumentProxy.returnKeyType)
     }
     private let switchGuess = KeyboardSwitchGuessStore()
     /// Notes when the field's app goes to the background, for `KeyboardSwitchGuess`; one per process.

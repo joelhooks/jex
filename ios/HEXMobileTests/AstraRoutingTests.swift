@@ -32,9 +32,131 @@ final class AstraRoutingTests: XCTestCase {
 
     private func field(_ id: UUID? = nil, appearance: UUID? = nil, visible: Bool = true, access: Bool = true,
                        secure: Bool? = false, keyboard: UIKeyboardType? = .default,
-                       content: UITextContentType? = nil) -> AstraField {
+                       content: UITextContentType? = nil, returnKey: UIReturnKeyType? = nil) -> AstraField {
         AstraField(appearance: appearance ?? self.appearance, document: id, visible: visible,
-                   fullAccess: access, secure: secure, content: content, keyboard: keyboard, lab: lab)
+                   fullAccess: access, secure: secure, content: content, keyboard: keyboard,
+                   returnKey: returnKey, lab: lab)
+    }
+
+    func testWorkContextNeedsExplicitConsentAndAnAuthorizedProfile() async throws {
+        XCTAssertFalse(lab.usesWorkContext)
+        XCTAssertEqual(field(returnKey: .send).work, .off)
+        lab.transport = { request in
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertNil(request.httpBody)
+            XCTAssertNil(request.httpBodyStream)
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-Jex-Context"), "work-v1")
+            XCTAssertNil(request.value(forHTTPHeaderField: "X-Jex-Destination"))
+            return Data(#"{"ready":true}"#.utf8)
+        }
+        let legacy = await lab.ready(context: true)
+        XCTAssertFalse(legacy)
+        lab.transport = { _ in Data(#"{"ready":true,"context":false}"#.utf8) }
+        let unavailable = await lab.ready(context: true)
+        XCTAssertFalse(unavailable)
+        lab.transport = { _ in Data(#"{"ready":true,"context":true}"#.utf8) }
+        let available = await lab.ready(context: true)
+        XCTAssertTrue(available)
+        XCTAssertFalse(lab.usesWorkContext)
+        lab.usesWorkContext = true
+        XCTAssertEqual(lab.work, .general)
+        XCTAssertFalse(lab.streamsAudio)
+        XCTAssertFalse(lab.transcribesPhrases)
+        lab.isEnabled = false
+        lab.isEnabled = true
+        XCTAssertFalse(lab.usesWorkContext)
+    }
+
+    func testOnlyCoarseEligibleEditorHintsCrossTheWarmBridgeAndNeverReachReports() async throws {
+        lab.usesWorkContext = true
+        XCTAssertEqual(field(keyboard: .webSearch).work, .search)
+        XCTAssertEqual(field(returnKey: .search).work, .search)
+        XCTAssertEqual(field(keyboard: .twitter).work, .post)
+        XCTAssertEqual(field(keyboard: .asciiCapable).work, .general)
+        XCTAssertEqual(field(secure: true, returnKey: .send).work, .off)
+        XCTAssertEqual(field(content: .oneTimeCode, returnKey: .send).work, .off)
+        XCTAssertEqual(field(access: false, returnKey: .send).work, .off)
+        defaults.set(true, forKey: KeyboardIncognito.key)
+        XCTAssertEqual(field(returnKey: .send).work, .off)
+        defaults.set(false, forKey: KeyboardIncognito.key)
+        let route = AstraKeyboardRoute(field: field(document, returnKey: .send), warm: true, automatic: true)
+        let bridge = KeyboardBridge(defaults: defaults)
+        bridge.send(.start, jobID: suite, allowsAstra: route.permitted, astraContext: route.context)
+        let context = try XCTUnwrap(bridge.latestCommand()?.astraContext)
+        XCTAssertEqual(context.work, .message)
+        var metrics: URLRequest?
+        lab.reportTransport = { request in metrics = request; return Data() }
+        lab.transport = { request in
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-Jex-Context"), "work-v1")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-Jex-Destination"), "message")
+            XCTAssertEqual(request.httpBody, self.audio)
+            XCTAssertFalse(String(describing: request.allHTTPHeaderFields).contains(self.document.uuidString))
+            return Data(#"{"text":"A reply.","context":true}"#.utf8)
+        }
+        let attempt = try XCTUnwrap(AstraAttempt(lab: lab, context: context))
+        let text = try await lab.transcript(file: file, seconds: 0.5, verbatim: false,
+                                            attempt: attempt, allowed: { route.validate(self.field(self.document)) })
+        XCTAssertEqual(text, "A reply.")
+        attempt.finish(completed: true)
+        for _ in 0..<50 where metrics == nil { await Task.yield() }
+        let report = try XCTUnwrap(metrics)
+        XCTAssertNil(report.value(forHTTPHeaderField: "X-Jex-Context"))
+        XCTAssertNil(report.value(forHTTPHeaderField: "X-Jex-Destination"))
+        let json = String(decoding: try XCTUnwrap(report.httpBody), as: UTF8.self)
+        for term in ["message", "context", "destination", "A reply.", document.uuidString] {
+            XCTAssertFalse(json.contains(term))
+        }
+        XCTAssertEqual(lab.recent.first?.contextApplied, true)
+    }
+
+    func testConsentIsFrozenAtStartAndRevocableEvenWhileWaitingForWords() async throws {
+        let original = AstraKeyboardRoute(field: field(document), warm: false, automatic: false)
+        lab.transport = { request in
+            XCTAssertNil(request.value(forHTTPHeaderField: "X-Jex-Context"))
+            return Data(#"{"text":"Plain"}"#.utf8)
+        }
+        let attempt = try XCTUnwrap(AstraAttempt(lab: lab, context: original.context))
+        lab.usesWorkContext = true
+        let first = try await lab.transcript(file: file, seconds: 0.5, verbatim: false, attempt: attempt, allowed: { true })
+        XCTAssertEqual(first, "Plain")
+        attempt.finish(completed: true)
+        XCTAssertNil(lab.recent.first?.contextApplied)
+        let context = AstraKeyboardRoute(field: field(document), warm: false, automatic: true).context
+        lab.transport = { request in
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-Jex-Context"), "work-v1")
+            XCTAssertNil(request.value(forHTTPHeaderField: "X-Jex-Destination"))
+            self.lab.usesWorkContext = false
+            return Data(#"{"text":"Revoked","context":true}"#.utf8)
+        }
+        let second = try XCTUnwrap(AstraAttempt(lab: lab, context: context))
+        let late = try await lab.transcript(file: file, seconds: 0.5, verbatim: false, attempt: second, allowed: { true })
+        XCTAssertNil(late)
+        second.finish(completed: true)
+        XCTAssertEqual(lab.recent.count, 1)
+        lab.transport = { _ in XCTFail("Revoked before stop"); return Data() }
+        let third = try XCTUnwrap(AstraAttempt(lab: lab, context: context))
+        let revoked = try await lab.transcript(file: file, seconds: 0.5, verbatim: false, attempt: third, allowed: { true })
+        XCTAssertNil(revoked)
+    }
+
+    func testLongHandoffBindsWorkPermissionAndStillRequiresTheOriginalField() {
+        let id = UUID().uuidString
+        lab.usesWorkContext = true
+        let named = field(document, returnKey: .search)
+        for end in [field(document), field(UUID())] {
+            lab.prepareHandoff(job: id, field: named, now: 100)
+            XCTAssertTrue(lab.startHandoff(job: id, now: 101))
+            XCTAssertEqual(lab.handoffWork, .search)
+            XCTAssertEqual(lab.stopHandoff(job: id, field: end, now: 161), end.document == document)
+        }
+        lab.prepareHandoff(job: id, field: named, now: 200)
+        XCTAssertTrue(lab.startHandoff(job: id, now: 201))
+        lab.usesWorkContext = false
+        XCTAssertFalse(lab.stopHandoff(job: id, field: named, now: 210))
+        lab.prepareHandoff(job: id, field: field(document), now: 300)
+        XCTAssertTrue(lab.startHandoff(job: id, now: 301))
+        lab.usesWorkContext = true
+        XCTAssertFalse(lab.stopHandoff(job: id, field: named, now: 350))
     }
 
     func testAutomaticAndManualBothPreferAstraInAnOrdinaryVisibleField() async throws {

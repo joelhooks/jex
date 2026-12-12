@@ -1,7 +1,17 @@
 import SwiftUI
 
 extension AstraDictation {
-    static let phraseDisclosure = String(localized: "Your server can send phrases to OpenAI before you stop, even if you cancel or go over 30 seconds. Each recording can use up to three calls. Your proxy may keep audio or text. Incognito stays on this iPhone.")
+    static let workDisclosure = String(localized: "Jex can send up to 60 seconds of audio. Each OpenAI call includes your relay’s work profile, even before Stop if you use phrase transcription. Jex may indicate a message, search or post. App names and surrounding text stay private. Your proxy may keep audio, text and profile details. Incognito stays on this iPhone.")
+
+    var streamDisclosure: String {
+        let limit = usesWorkContext ? 60 : 30
+        return String(localized: "Your server receives up to \(limit) seconds as you speak, even if you cancel. Only finished recordings go to OpenAI. Your proxy may keep audio or text. Incognito stays on this iPhone.")
+    }
+
+    var phraseDisclosure: String {
+        let limit = usesWorkContext ? 60 : 30
+        return String(localized: "Your server can send phrases to OpenAI before you stop, even if you cancel or go over \(limit) seconds. Each recording can use up to three calls. Your proxy may keep audio or text. Incognito stays on this iPhone.")
+    }
 }
 
 /// Settings › Privacy: what Hex keeps about how you type, all of it on this iPhone, and
@@ -15,10 +25,8 @@ struct PrivacySettingsPage: View {
 
     private var astraPrivacy: String {
         let lab = AstraDictation()
-        if lab.transcribesPhrases { return AstraDictation.phraseDisclosure }
-        if lab.streamsAudio {
-            return String(localized: "Your server receives up to 30 seconds as you speak, even if you cancel. Only finished short recordings go to OpenAI. Your proxy may keep audio or text. Incognito stays on this iPhone.")
-        }
+        if lab.transcribesPhrases { return lab.phraseDisclosure }
+        if lab.streamsAudio { return lab.streamDisclosure }
         return lab.isEnabled
             ? String(localized: "On in Labs. Short dictations, including auto-start and shortcuts, go through your private server to OpenAI. Incognito stays on this iPhone.")
             : String(localized: "Off in Labs. Dictation stays on this iPhone.")
@@ -95,6 +103,13 @@ struct PrivacySettingsPage: View {
 
             if AstraDictation.endpoint != nil {
                 SettingsSectionHeader(title: "Astra dictation")
+                if AstraDictation().usesWorkContext {
+                    Text(AstraDictation.workDisclosure)
+                        .font(.footnote)
+                        .foregroundStyle(HexTheme.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 16)
+                }
                 if AstraDictation().isEnabled {
                     Text(AstraDiagnosticsView.disclosure)
                         .font(.footnote)

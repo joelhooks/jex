@@ -39,11 +39,24 @@ private enum CheckStream {
         let reply = try JSONDecoder().decode(Response.self, from: joined)
         guard reply.text == "First. Last.", reply.phrases["early"] == 1, reply.phrases["calls"] == 2
         else { throw URLError(.badServerResponse) }
+
+        guard let work = AstraUpload(url: url, work: .search, send: send) else { throw URLError(.badURL) }
+        defer { work.cancel() }
+        let longClip = Data(repeating: 5, count: 999_104) // 31.222 s, beyond the ordinary cap
+        try work.append(longClip.prefix(16_384))
+        let data = try await work.finish(pcm: longClip, verbatim: false, allowed: { true })
+        let resultWithContext = try JSONDecoder().decode(WorkResponse.self, from: data)
+        guard resultWithContext.context, resultWithContext.text == "Long clip." else { throw URLError(.badServerResponse) }
     }
 
     private struct Response: Decodable {
         let text: String
         let phrases: [String: Int]
+    }
+
+    private struct WorkResponse: Decodable {
+        let text: String
+        let context: Bool
     }
 
     @MainActor

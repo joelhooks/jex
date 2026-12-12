@@ -256,7 +256,19 @@ final class AstraStreamTests: XCTestCase {
         XCTAssertFalse(AstraPhraseStats(early: 0, calls: 1, overlapMs: 36_000).isValid)
     }
 
-    private func checkUpload(finalBlock: Data, phrases: Bool = false) async throws {
+    func testWorkStreamAndPhrasesAcceptLongRecordingsWithoutGrantingOtherModes() async throws {
+        lab.usesWorkContext = true
+        try await checkUpload(finalBlock: Data(repeating: 8, count: 999_104 - first.count - second.count), work: .search)
+        XCTAssertEqual(lab.recent.first?.contextApplied, false) // legacy reply
+        XCTAssertFalse(lab.transcribesPhrases)
+        try await checkUpload(finalBlock: Data(repeating: 8, count: 1_920_000 - first.count - second.count),
+                              phrases: true, work: .search)
+        XCTAssertEqual(lab.recent.first?.contextApplied, true)
+        XCTAssertEqual(lab.recent.first?.report.audioMs, 60_000)
+        XCTAssertEqual(lab.recent.first?.report.mode, .phrases)
+    }
+
+    private func checkUpload(finalBlock: Data, phrases: Bool = false, work: AstraWork = .off) async throws {
         lab.streamsAudio = true
         lab.transcribesPhrases = phrases
         var routes = [AstraStatus]()
@@ -269,6 +281,8 @@ final class AstraStreamTests: XCTestCase {
             XCTAssertEqual(request.value(forHTTPHeaderField: "X-Jex-Style"), phrases ? "verbatim" : nil)
             XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
             XCTAssertEqual(request.value(forHTTPHeaderField: "X-Jex-Stream"), phrases ? "pcm16-phrases-v1" : "pcm16-v1")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-Jex-Context"), work == .off ? nil : "work-v1")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-Jex-Destination"), work == .search ? "search" : nil)
             let input = try XCTUnwrap(request.httpBodyStream)
             input.open()
             defer { input.close() }
@@ -286,13 +300,13 @@ final class AstraStreamTests: XCTestCase {
                 }
             }
             if phrases {
-                return Data(#"{"text":"A lighthouse.","phrases":{"early":1,"calls":2,"overlapMs":2450}}"#.utf8)
+                return Data(#"{"text":"A lighthouse.","context":true,"phrases":{"early":1,"calls":2,"overlapMs":2450}}"#.utf8)
             }
             return Data(#"{"text":"A lighthouse."}"#.utf8)
         }
         let writer = try KeyboardPCMFile(url: file, inputSampleRate: 16_000)
         writer.append(first)
-        let attempt = AstraAttempt(lab: lab, context: .init(source: .keyboard))
+        let attempt = AstraAttempt(lab: lab, context: .init(source: .keyboard, work: work))
         let stream = try XCTUnwrap(lab.startStream(file: file, verbatim: phrases, attempt: attempt,
                                                    allowed: { true }, status: { routes.append($0) }))
         try await eventually { received.count >= 9_600 }
@@ -315,10 +329,11 @@ final class AstraStreamTests: XCTestCase {
 
     func testRevocationDurationAndIncognitoCancelAnUploadWithoutRetry() async throws {
         try write(first)
-        for reason in 0..<5 {
+        for reason in 0..<7 {
             defaults.set(false, forKey: KeyboardIncognito.key)
             lab.isEnabled = true
             lab.streamsAudio = true
+            lab.usesWorkContext = reason >= 5
             var calls = 0
             var cancelled = false
             var status: AstraStatus?
@@ -333,10 +348,12 @@ final class AstraStreamTests: XCTestCase {
             if reason == 0 { lab.streamsAudio = false }
             if reason == 1 { defaults.set(true, forKey: KeyboardIncognito.key) }
             if reason == 4 { lab.isEnabled = false }
-            let result = try await lab.transcript(file: file, seconds: reason == 2 ? 30.1 : 0.5,
+            if reason == 5 { lab.usesWorkContext = false }
+            let seconds = reason == 6 ? 60.1 : (reason == 2 ? 30.1 : 0.5)
+            let result = try await lab.transcript(file: file, seconds: seconds,
                 verbatim: false, stream: stream, status: { status = $0 }, allowed: { reason != 3 })
             XCTAssertNil(result)
-            XCTAssertEqual(status, reason == 2 ? .tooLong : (reason == 1 ? .incognito : .onDevice))
+            XCTAssertEqual(status, reason == 2 || reason == 6 ? .tooLong : (reason == 1 ? .incognito : .onDevice))
             try await eventually { cancelled }
             XCTAssertEqual(calls, 1)
         }

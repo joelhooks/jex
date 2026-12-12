@@ -1,6 +1,24 @@
 import CryptoKit
 import Foundation
 
+/// Snapshot at capture start. No app identifier, field contents or free-form
+/// string can be encoded here. The server owns all actual reference material.
+nonisolated enum AstraWork: String, Codable, Sendable {
+    case off, general, message, search, post
+
+    static let version = "work-v1"
+    var maxSeconds: TimeInterval { self == .off ? 30 : 60 }
+    var maxBytes: Int { Int(maxSeconds) * 32_000 }
+
+    func apply(to request: inout URLRequest) {
+        guard self != .off else { return }
+        request.setValue(Self.version, forHTTPHeaderField: "X-Jex-Context")
+        if self != .general {
+            request.setValue(rawValue, forHTTPHeaderField: "X-Jex-Destination")
+        }
+    }
+}
+
 /// One HTTP request per recording. The bounded pipe never waits for the network
 /// on the capture thread. No end marker is written until the user stops.
 @MainActor
@@ -20,22 +38,25 @@ final class AstraUpload {
     }
 
     private let mode: Mode
-    static let maximumBytes = 960_000
+    private let maximumBytes: Int
     static let minimumBytes = 9_600
     private let output: OutputStream
     private let response: Task<Data, Error>
     private(set) var written = 0
     private var closed = false
 
-    init?(url: URL, mode: Mode = .onStop, send: @escaping @MainActor (URLRequest) async throws -> Data) {
+    init?(url: URL, mode: Mode = .onStop, work: AstraWork = .off,
+          send: @escaping @MainActor (URLRequest) async throws -> Data) {
         var input: InputStream?
         var output: OutputStream?
         Stream.getBoundStreams(withBufferSize: 65_536, inputStream: &input, outputStream: &output)
         guard let input, let output else { return nil }
         self.mode = mode
+        maximumBytes = work.maxBytes
         self.output = output
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
+        work.apply(to: &request)
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         switch mode {
         case .onStop:
@@ -62,7 +83,7 @@ final class AstraUpload {
     /// Consume only what fits. The caller reads the remainder from the local
     /// recording on the next tick. A stalled connection can't grow a queue.
     func append(_ bytes: Data) throws {
-        guard !closed, bytes.count <= Self.maximumBytes - written else { throw URLError(.dataLengthExceedsMaximum) }
+        guard !closed, bytes.count <= maximumBytes - written else { throw URLError(.dataLengthExceedsMaximum) }
         written += try writeAvailable(bytes)
     }
 
@@ -87,7 +108,7 @@ final class AstraUpload {
     /// finalized samples. A missing, repeated or changed prefix fails closed.
     func finish(pcm: Data, verbatim: Bool, allowed: () -> Bool) async throws -> Data {
         defer { cancel() }
-        guard !closed, mode.accepts(verbatim: verbatim), (Self.minimumBytes...Self.maximumBytes).contains(pcm.count),
+        guard !closed, mode.accepts(verbatim: verbatim), (Self.minimumBytes...maximumBytes).contains(pcm.count),
               pcm.count.isMultiple(of: 2), written <= pcm.count else { throw URLError(.badServerResponse) }
         var digest = SHA256()
         digest.update(data: pcm)

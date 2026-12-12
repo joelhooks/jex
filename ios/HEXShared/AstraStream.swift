@@ -57,6 +57,7 @@ actor AstraPCMReader {
 @MainActor
 final class AstraStream {
     let mode: AstraUpload.Mode
+    let work: AstraWork
     private let reader: AstraPCMReader
     private let url: URL
     private let send: @MainActor (URLRequest) async throws -> Data
@@ -66,10 +67,12 @@ final class AstraStream {
     private var stopped = false
     private var isSending = false
 
-    init(file: URL, url: URL, mode: AstraUpload.Mode, send: @escaping @MainActor (URLRequest) async throws -> Data) {
+    init(file: URL, url: URL, mode: AstraUpload.Mode, work: AstraWork = .off,
+         send: @escaping @MainActor (URLRequest) async throws -> Data) {
         reader = AstraPCMReader(file)
         self.url = url
         self.mode = mode
+        self.work = work
         self.send = send
     }
 
@@ -93,7 +96,7 @@ final class AstraStream {
                     let sent = self.upload?.written ?? 0
                     let bytes = try await self.reader.samples(after: sent)
                     guard !Task.isCancelled, !self.stopped else { return }
-                    guard sent + bytes.count <= AstraUpload.maximumBytes else { return self.abort(.tooLong, status) }
+                    guard sent + bytes.count <= self.work.maxBytes else { return self.abort(.tooLong, status) }
                     guard !bytes.isEmpty, sent > 0 || bytes.count >= AstraUpload.minimumBytes else { continue }
                     let readAt = Date().timeIntervalSince1970
                     while !confirmed(readAt) {
@@ -110,7 +113,7 @@ final class AstraStream {
                     guard allowed() else { return self.abort(.onDevice, status) }
                     if self.upload == nil {
                         let send = self.send
-                        self.upload = AstraUpload(url: self.url, mode: self.mode) { [weak self] request in
+                        self.upload = AstraUpload(url: self.url, mode: self.mode, work: self.work) { [weak self] request in
                             // A relay can reject a request while we're still recording.
                             // Stop reading the WAV immediately, even if the pipe has room.
                             do {

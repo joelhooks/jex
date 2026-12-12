@@ -38,7 +38,7 @@ nonisolated enum AstraStatus: String, Codable, Sendable, CaseIterable {
         case .timedOut: String(localized: "Relay timed out · On-device")
         case .denied: String(localized: "Relay denied access · On-device")
         case .busy: String(localized: "Relay busy · On-device")
-        case .tooLong: String(localized: "Over 30s · On-device")
+        case .tooLong: String(localized: "Over the recording limit · On-device")
         case .tooShort: String(localized: "Under 0.3s · On-device")
         case .invalidAudio: String(localized: "Incompatible audio · On-device")
         }

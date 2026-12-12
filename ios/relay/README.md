@@ -15,7 +15,7 @@ with a shared App Group. You can skip the Gboard model entirely.
    over HTTPS on Tailscale after you stop. **Stream while speaking** is a
    separate opt-in that sends samples to the relay during capture. This
    lets the connection open and most of the upload finish while you talk.
-   The relay can receive up to 30 seconds even if you cancel or keep talking
+   The relay can receive up to 30 seconds (60 with Work context) even if you cancel or keep talking
    past the limit. Ordinary streaming never calls the model on an incomplete
    upload.
 3. By default, the relay checks the completed recording on Stop and sends
@@ -41,8 +41,9 @@ During a warm session, the keyboard confirms the job and field after
 each batch of samples is read in the app. If confirmation stalls before
 any upload, Jex can send one clip on a permitted stop. Once an upload has
 started it cannot retry. Incognito, protected fields, recovery and clips
-over 30 seconds use local recognition. Jex sends no keyboard context,
-vocabulary or partial text.
+over the selected limit use local recognition. Jex sends no typed words,
+local vocabulary or partial text. The optional [work profile](#work-context)
+comes from the relay.
 
 A keyboard tap that opens Jex can hand off a named field via a fresh,
 single-use App Group permit. Only a stop in the foreground app or the
@@ -153,6 +154,106 @@ Visit `https://relay.example.ts.net:8465/v1/dictate` from an allowed phone
 using your real hostname. Expect `{"ready":true}`. This checks network,
 TLS and device identity without audio. It does not test model access.
 
+## Work context
+
+**Settings → Labs → Dictation → Work context** is optional and starts off.
+It gives Astra a reference for names and terminology in ordinary clips,
+streams and individual phrases. For example, a project called Windward
+might sound like “wind word.” Give the name a short description so the
+model can distinguish a request about the project from a sailing lesson.
+The model should transcribe the question as spoken. It should never answer
+it or insert a name simply because the name appears in the list.
+
+The profile lives on your relay. Every opted-in model call includes it,
+up to three times in phrase mode, even before Stop if you enabled
+**Transcribe during pauses**. Review it as data you are willing to share
+with your proxy and OpenAI. They may retain the contents. Keep credentials,
+host addresses, client records, conversations, agent instructions and
+private documents out of it. Never commit your profile or put it in the app.
+
+### Set up a profile
+
+Create a private file outside your checkout. For example, save this as
+`$HOME/.config/jex/context.json` with mode `0600` on the relay host.
+
+```json
+{
+  "speaker": "Lee",
+  "work": "Lee makes audio tools for sailors and works with an assistant called Fenn.",
+  "projects": [
+    { "name": "Windward", "about": "Audio editor for the sailing podcast" }
+  ],
+  "fleet": ["Rosebud", "Cranberry"],
+  "vocabulary": ["Fenn", "SwiftUI", "Xcode"]
+}
+```
+
+All five fields are optional. Include at least one. Keep the UTF-8 JSON file
+within 8,192 bytes. The limits are 80 characters for `speaker`, 400 for
+`work`, 24 projects with a 48-character name and 160-character description,
+40 fleet names and 100 vocabulary terms of up to 48 characters each.
+Use short words or sentences. The validator rejects unknown fields,
+empty lists, control characters, URLs, addresses, paths and many strings
+that look like credentials. Review the facts yourself before installing.
+
+Run these commands on the server with the sample account and install paths.
+The check reads standard input without loading service credentials, making
+a network request or printing the profile. Validate the staged copy before
+replacing the active file.
+
+```sh
+set -eu
+dir=/etc/jex-dictation-context
+sudo install -d -o root -g jexrelay -m 0750 "$dir"
+sudo install -o root -g jexrelay -m 0640 "$HOME/.config/jex/context.json" "$dir/context.next"
+sudo -u jexrelay sh -c '/opt/jex-relay/node/bin/node /opt/jex-relay/relay.mjs check-context < /etc/jex-dictation-context/context.next'
+sudo mv -f "$dir/context.next" "$dir/context.json"
+```
+
+Update the descriptions when your projects change and repeat the install.
+The relay reads one snapshot per authorized recording. All of its phrases
+use that version. No restart is needed. The relay never scans repositories
+or user directories. To roll back, reinstall a previous private copy.
+To stop adding hints, switch off Work context on the phone or move the
+file out of the directory. An unavailable profile leaves ordinary speech
+recognition working. It cannot retract information already sent.
+
+### Try it and check the result
+
+Enable Astra first, then Work context. Jex checks the profile without
+sending audio. Dictate a sentence containing a project name, then a
+similar-sounding everyday word. Look for **Work context used** under
+**Labs → Astra diagnostics** on the resulting Astra attempts. This means
+the relay supplied the profile. A substitution can still be wrong.
+The relay records only a boolean for profile availability. Neither the
+profile nor the destination hint appears in diagnostics.
+
+iOS exposes limited keyboard traits. A search field, Send key or social
+keyboard can suggest a search, message or post. Other fields, shortcuts
+and recordings started in Jex use the general profile. Jex sends no host
+app name, document identifier, clipboard or surrounding text. It never
+gets a live copy of the conversation.
+
+### Protocol and limits
+
+A bodyless GET with `X-Jex-Context: work-v1` must return `ready: true` and
+`context: true` for setup. Combine it with either stream version if needed.
+Use the same context header on the audio POST, optionally with a single
+`X-Jex-Destination` of `message`, `search` or `post`. No other text is accepted
+as a hint. On success the extra boolean `context` reports whether the
+profile was supplied. Missing or invalid profiles give `context: false`.
+A previously enabled phone can still transcribe in this case.
+
+The standard limits apply without the header. With `work-v1` the
+limit is 60 seconds of audio (1,920,000 bytes), plus the usual 33 bytes for
+a streamed stop. The relay allows 25 seconds for a complete clip request,
+or a 65-second upload followed by up to 20 seconds of inference. The phone
+sets a 28-second or 90-second total deadline respectively. The server's
+HTTP request ceiling is 65 seconds. The handler still enforces the shorter
+deadlines on standard requests. The five-second idle limit, identity and
+rate checks, maximum of three calls, and requirement for a deliberate stop
+stay the same. Incognito and protected fields always stay local.
+
 ## 3. Build and try the Lab
 
 From the repo root on your Mac, create the ignored configuration file.
@@ -197,7 +298,7 @@ hidden if the file is missing or the endpoint is invalid.
    Turn Incognito off, disconnect Tailscale and repeat. A slashed cloud
    means local recognition took over after a failed remote attempt.
    Turning off streaming also turns off phrase transcription. Turning off
-   Astra clears both choices and local reports. Removing the plist and
+   Astra clears both choices, Work context and local reports. Removing the plist and
    regenerating the project hides the switches in your next build.
 
 ### Check an attempt
@@ -238,14 +339,14 @@ uploads, including cancelled streams, can still have a relay timing event.
 The relay listens on `/v1/dictate`. All modes send
 `Content-Type: application/octet-stream` over HTTPS. The audio is 16 kHz
 mono signed PCM16, little-endian, with no WAV header. Send 9,600 to
-960,000 audio bytes in whole samples (0.3 to 30 seconds). A successful
+960,000 audio bytes in whole samples by default (0.3 to 30 seconds). A successful
 response is HTTP 200 with a nonempty `text` field. Treat other responses as a
 local fallback. The reference server accepts only its configured phones.
 Building another client doesn't give it access to that server.
 
 **After stop** send a POST with `Content-Length`, `X-Jex-Style: plain` or
 `X-Jex-Style: verbatim`, and the entire audio body. The relay gives this
-request 10 seconds in total. The [iOS client](../HEXShared/AstraDictation.swift)
+request 10 seconds in total by default. The [iOS client](../HEXShared/AstraDictation.swift)
 caps it at 12 seconds.
 
 **While recording** first check the relay with an empty GET carrying
@@ -265,7 +366,7 @@ The app checks once when enabling the switch. No polling is needed.
    relay discards the samples. After the complete trailer and body have
    arrived, the recording may already have gone to the provider.
 
-The relay buffers up to 960,000 audio bytes and 33 trailer bytes in memory.
+With Work context off, the relay buffers up to 960,000 audio bytes and 33 trailer bytes in memory.
 It cuts off a stalled upload after five idle seconds or 35 seconds total,
 then allows 10 seconds for inference. The phone caps the streaming request
 at 47 seconds. All modes share one slot and six starts per rolling minute,
@@ -295,8 +396,8 @@ and discards partial results. It cannot recall earlier requests.
    remaining speech can run alongside the last pending call. If only
    quiet remains, the relay can use work already done. With no clear
    pause, Astra gets one recording after stop. Every call uses the
-   same model, prompt for the chosen style, priority tier and 10 s timeout.
-   This mode shares the usual one recording slot, six starts per minute,
+   same model, prompt for the chosen style and priority tier. The standard timeout is 10 s.
+   The standard limits are one recording slot, six starts per minute,
    30 s audio cap, 5 s idle limit and 35 s upload deadline.
 5. One successful response contains the assembled `text` and a `phrases`
    object. Its integer fields also appear on the relay event. `calls`
@@ -305,7 +406,7 @@ and discards partial results. It cannot recall earlier requests.
    reports the remaining wait in `upstreamMs`. A failed piece fails the
    whole request. Jex then uses the original recording locally.
 
-Each piece has its own context. Punctuation can differ across a pause,
+Each piece is transcribed independently with the same optional work profile. Punctuation can differ across a pause,
 and a quiet speaker or background noise can affect pause detection.
 Words spoken right up to Stop still need a model call. Count up to three
 requests per recording against your provider allowance.

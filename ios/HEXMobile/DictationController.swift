@@ -619,7 +619,8 @@ final class DictationController {
         let allowed = astra.startHandoff(job: jobID, now: now())
         startRecording(keyboardJobID: jobID, styleOverride: style, allowsAstra: allowed,
                        astraContext: AstraContext(source: .handoff, namedField: allowed ? true : nil,
-                                                  block: allowed ? nil : .onDevice))
+                                                  block: allowed ? nil : .onDevice,
+                                                  work: allowed ? astra.handoffWork : .off))
     }
 
     func startRecording(
@@ -645,7 +646,8 @@ final class DictationController {
         transcriptionTask = nil
         let effectiveStyle = styleOverride ?? style
         let usesCleanup = cleanupSettings.isEnabled
-        let context = astraContext ?? AstraContext(source: keyboardJobID == nil ? .app : .warm)
+        let context = astraContext ?? AstraContext(source: keyboardJobID == nil ? .app : .warm,
+                                                   work: keyboardJobID == nil ? astra.work : .off)
         let startedWithAstra = allowsAstra && context.block == nil && astra.maySend
         let language = transcriptionLanguageID
         let activeEngine = engine
@@ -1031,7 +1033,7 @@ final class DictationController {
                 self.loudnessDB = db
                 self.audioLevel = max(0, min(1, (db + 48) / 48))
                 self.recordingDuration = session.capture.currentTime
-                if self.recordingDuration > 30, self.astraStatus?.canUpload == true {
+                if self.recordingDuration > (session.attempt?.work ?? .off).maxSeconds, self.astraStatus?.canUpload == true {
                     session.stream?.cancel()
                     self.astraStatus = .tooLong
                 }
@@ -1375,7 +1377,8 @@ final class DictationController {
                 try? await waitUntilReady(timeoutSeconds: 10)
             }
             guard phase == .ready else { return nil }
-            startRecording(allowsAstra: true, astraContext: AstraContext(source: .shortcut), copyToPasteboard: true)
+            startRecording(allowsAstra: true, astraContext: AstraContext(source: .shortcut, work: astra.work),
+                           copyToPasteboard: true)
             return ""
 
         case .stopDictation:

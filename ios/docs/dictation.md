@@ -55,7 +55,7 @@ phone's identity with the relay. That check contains no audio. If it fails, the 
 stays off. Turn it off to keep subsequent dictations local. An upload already made
 cannot be recalled.
 
-Turning it on prefers Astra for clips from 0.3 to 30 seconds in the app,
+By default Jex prefers Astra for clips from 0.3 to 30 seconds in the app,
 the keyboard, keyboard auto-start, warm sessions, Shortcuts and the Action
 Button. Jex keeps the local recognizer ready for fallback. The [route
 icon](keyboard.md#where-dictation-ran) shows which engine supplied the words.
@@ -87,7 +87,7 @@ requires a matching digest to release any result. Phrase mode also sends
 the style at the start. Switching into or out of Verbatim during a phrase
 stream uses the local engine for that recording.
 
-If you cancel, lose permission or speak for more than 30 seconds, the relay
+If you cancel, lose permission or exceed the selected time limit, the relay
 may have received audio. **In phrase mode OpenAI may also have received
 it.** Cancelling discards the result but cannot recall those requests. The
 relay accepts one recording at a time and six starts per minute. A timeout,
@@ -96,7 +96,7 @@ empty piece or relay error uses the complete local recording without a retry.
 Jex inserts one final transcript. Plain dictation uses punctuation. Verbatim
 asks for `[pause]` and `[laughs]`. Existing local correction, style and translation
 steps still apply. The iPhone supplies [Live words](#while-the-keyboard-records-live-words-settings--dictation-ios-26)
-where available. No typing context, vocabulary or partial text accompanies the audio.
+where available. Jex sends no typed words, local vocabulary or partial text.
 
 Incognito, protected fields, missing Full Access and recovered recordings stay
 local. The keyboard rechecks the visible field and access at stop and while
@@ -114,6 +114,32 @@ field in the App Group. A URL alone cannot grant it. This path waits for
 Done in the foreground app or a stop from the original field. Only a
 per-job digest is used to match the field on return.
 
+### Work context
+
+In **Settings › Labs › Dictation**, turn on **Astra dictation**, then
+**Work context**. Jex checks for a profile on your relay without sending
+audio. The switch starts off and turning off Astra clears it. You can use
+it independently of streaming and phrase transcription.
+
+The relay gives Astra a short reference for your work, projects, fleet
+names and vocabulary. It uses the same profile for every piece of one
+dictation. The aim is to resolve names that sound alike while preserving
+ordinary speech. A question stays a question. The model can still make
+mistakes. Update the profile on the server when projects change.
+
+On eligible keyboards a Send key, search field or social keyboard can
+suggest a message, search or post. Jex uses a general profile elsewhere.
+It never looks up the host app or sends the contents of the field. Typing
+context, local corrections and the glossary on your phone stay local.
+
+Work context extends the audio limit to 60 seconds. Tap Stop before the
+recorder times out. An automatic cutoff cannot stand in for a confirmed
+stop. Every opted-in model call includes the profile, which the proxy or
+provider may retain. In phrase mode this can happen while you speak.
+Disabling Work context during a recording discards the remote result but
+cannot recall audio or hints already sent. The next recording uses the
+usual 30-second limit.
+
 ### Diagnostics
 
 **Settings › Labs › Astra diagnostics** has an audio-free **Check relay**
@@ -124,6 +150,13 @@ Each records the build, how capture started, whether iOS supplied a field ID,
 requested and actual upload modes, outcome, HTTP status, clip length, time
 from stop to engine decision and time to final text. A fresh random number
 links the phone and relay events for a single attempt.
+
+When Work context is on, **Check relay** also checks the profile. After
+an Astra result, **Work context used** confirms the relay included its
+profile. **Work context unavailable** means you still got an Astra
+transcript, but the relay could not confirm a profile. The phone stores
+only that outcome. Neither the profile nor the field category appears in
+the reports.
 
 In **Phrase mode**, the breakdown shows the number of Astra calls, how many
 started before Stop and how many milliseconds of model work overlapped

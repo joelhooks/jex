@@ -6,18 +6,28 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { handler } from './relay.mjs'
+import { handler, parseWorkContext } from './relay.mjs'
 
 const scratch = mkdtempSync(join(tmpdir(), 'jex-stream-'))
 const program = join(scratch, 'check-stream')
 const parts = []
 let calls = 0
+let workCalls = 0
+const profile = parseWorkContext(Buffer.from('{"vocabulary":["Windward"]}'))
 let bytes = 0
 let client
 const receive = handler(
   { enabled: true, nodes: new Set(['fixture']), login: 'test' },
   async () => ({ Node: { StableID: 'fixture' }, UserProfile: { LoginName: 'test' } }),
-  async (_, audio, style) => {
+  async (session, audio, style) => {
+    if (session.workContext) {
+      assert.equal(session.workContext, profile)
+      assert.equal(session.destination, 'search')
+      assert.equal(style, 'plain')
+      assert.ok(audio.equals(Buffer.alloc(999_104, 5)))
+      workCalls++
+      return 'Long clip.'
+    }
     if (style === 'plain') {
       parts.push(Buffer.from(audio))
       if (parts.length === 1) client.stdin.write('phrase\n')
@@ -28,7 +38,7 @@ const receive = handler(
     assert.deepEqual(audio, Buffer.concat([...blocks, Buffer.alloc(256, 7)]))
     assert.equal(style, 'verbatim')
     return 'complete'
-  }
+  }, Date.now, 5000, () => {}, () => profile
 )
 
 const server = createServer((req, res) => {
@@ -39,7 +49,7 @@ const server = createServer((req, res) => {
     async *[Symbol.asyncIterator]() {
       for await (const block of req) {
         yield block
-        if (req.headers['x-jex-stream'] !== 'pcm16-v1') continue
+        if (req.headers['x-jex-stream'] !== 'pcm16-v1' || req.headers['x-jex-context']) continue
         bytes += block.length
         if (bytes % 16_384 === 0) {
           assert.equal(calls, 0)
@@ -67,6 +77,8 @@ try {
     Buffer.alloc(32_000, 7), Buffer.alloc(22_400), Buffer.alloc(16_000, 19)
   ]))
   console.log('PASS early phrase before stop, tail after stop, byte-for-byte PCM, one ordered result')
+  assert.equal(workCalls, 1)
+  console.log('PASS long work recording, limited destination hint and profile acknowledgment')
 } finally {
   server.close()
   server.closeAllConnections()

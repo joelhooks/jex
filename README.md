@@ -27,7 +27,15 @@ in order. Jex inserts one transcript after I stop. This can save time
 on longer dictations. The last words still take time when I speak right
 up to the button.
 
-With the Lab on, Jex prefers Astra for eligible short clips, including
+**[Work context](ios/relay/README.md#work-context)** gives Astra a short
+reference for the projects, people and technical terms I talk about.
+I keep that file on my relay and update it as projects change. The
+keyboard can indicate a message, search or post. It sends no app name
+or text around the cursor. Turning this on raises the audio limit from
+30 to 60 seconds. The proxy and OpenAI get the profile on each model call.
+The switch starts off. The setup guide includes a fictional example.
+
+With the Lab on, Jex prefers Astra for eligible clips, including
 auto-start and the Action Button. A cloud with a checkmark means Astra
 supplied the words. Tap the [icon](ios/docs/keyboard.md#where-dictation-ran)
 to see why the phone took over. **Labs → Astra diagnostics** shows the last

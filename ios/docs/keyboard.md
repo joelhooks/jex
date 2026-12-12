@@ -46,7 +46,7 @@ beside the waveform or clock for the current route or the reason for fallback.
 | Filled cloud with up arrow | Transcribe during pauses is on. The relay can send phrases to Astra while you speak. |
 | Filled cloud | Jex is waiting for Astra. |
 | Cloud with a checkmark | Astra supplied the transcript. |
-| Phone | The iPhone handled recognition. Tap for the reason, such as Incognito or the 30-second limit. |
+| Phone | The iPhone handled recognition. Tap for the reason, such as Incognito or the time limit. |
 | Slashed cloud | A remote attempt failed. The phone took over. |
 
 The result stays for four seconds in the dictation bar or next to **Undo
@@ -56,6 +56,12 @@ in-keyboard recordings, choose **Settings › Dictation › Live words › In ba
 Open **Settings › Labs › Astra diagnostics** for recent timings or to check
 the relay without recording. In phrase mode, **Started before stop** shows
 how many pieces the relay actually sent early. Typing logs can stay off.
+
+[Work context](dictation.md#work-context) is a separate Labs switch. It
+lets the relay supply names and project details and raises the 30-second
+limit to 60 seconds. A keyboard can hint at a message, search or post.
+It sends no app name or text from the field. **Work context used** in
+diagnostics confirms the profile accompanied the transcription.
 
 ## Auto-start
 

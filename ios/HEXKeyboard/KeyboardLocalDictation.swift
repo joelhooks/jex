@@ -330,8 +330,8 @@ final class KeyboardLocalDictation {
             return nil
         }
         var snap = phase.snapshot(now: now, loudnessDB: session.loudness)
-        if let start = snap?.recordingStartedAt, now - start > 30, let job = session.job,
-           job.astraStatus?.canUpload == true {
+        if let start = snap?.recordingStartedAt, let job = session.job,
+           job.astraStatus?.canUpload == true, now - start > (job.attempt?.work ?? .off).maxSeconds {
             job.stream?.cancel()
             job.astraStatus = .tooLong
         }
