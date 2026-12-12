@@ -1,6 +1,106 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Checking the private server…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在检查私人服务器…"
+          }
+        }
+      }
+    },
+    "Can’t reach your private server" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接到你的私人服务器"
+          }
+        }
+      }
+    },
+    "Check Tailscale and try again. Dictation is still on this iPhone." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查 Tailscale 并重试。听写仍在此 iPhone 上进行。"
+          }
+        }
+      }
+    },
+    "OK" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "好"
+          }
+        }
+      }
+    },
+    "On in Labs. Short dictations go through your private server to OpenAI. Incognito keeps them on this iPhone." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在实验室中开启。简短的听写录音会通过你的私人服务器发送给 OpenAI。隐身模式下仅在此 iPhone 上听写。"
+          }
+        }
+      }
+    },
+    "Off in Labs. Dictation stays on this iPhone." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在实验室中关闭。听写仅在此 iPhone 上进行。"
+          }
+        }
+      }
+    },
+    "Astra dictation" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Astra 听写"
+          }
+        }
+      }
+    },
+    "Send short recordings through your private server to OpenAI. Verbatim marks pauses and laughter. Falls back to this iPhone." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过你的私人服务器将短录音发送给 OpenAI。逐字模式会标出停顿和笑声。失败时在此 iPhone 上听写。"
+          }
+        }
+      }
+    },
+    "Send dictation audio to OpenAI?" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将听写录音发送给 OpenAI？"
+          }
+        }
+      }
+    },
+    "Manual dictations up to 30 seconds go through your private server to OpenAI. Your proxy may save audio or transcripts in logs or temporary files, even if dictation fails. Incognito keeps audio on this iPhone." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手动听写时，最长 30 秒的录音会通过你的私人服务器发送给 OpenAI。即使听写失败，代理也可能将录音或听写文本保存在日志或临时文件中。隐身模式下录音仅保留在此 iPhone 上。"
+          }
+        }
+      }
+    },
     "While dictating" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1416,12 +1516,12 @@
         }
       }
     },
-    "Everything stays on this iPhone" : {
+    "Typing data stays on this iPhone" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "所有内容都保留在这台 iPhone 上"
+            "value" : "键入数据保留在此 iPhone 上"
           }
         }
       }
@@ -3711,12 +3811,12 @@
         }
       }
     },
-    "Your voice never leaves this iPhone." : {
+    "Dictation is on this iPhone by default." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你的声音不会离开这台 iPhone。"
+            "value" : "听写默认在此 iPhone 上进行。"
           }
         }
       }
@@ -5277,12 +5377,12 @@
         }
       }
     },
-    "Jex sends nothing unless you tap Send in Send feedback. The form lists exactly what goes with it. Your dictations, what you type and what Jex learned are never included." : {
+    "Feedback is sent only when you tap Send. It excludes dictations, typing and learned words." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "除非你在“发送反馈”中轻点“发送”，否则 Jex 不会发送任何内容。表单会列出随之发送的所有内容。你的听写、输入的内容以及 Jex 学到的内容都不会包含在内。"
+            "value" : "仅在轻点“发送”时才会发送反馈。反馈不包含听写、键入的内容或已学习的词语。"
           }
         }
       }

@@ -40,12 +40,52 @@ than starting needs (`os_proc_available_memory`: 32 MB for the first
 dictation, 24 MB once the capture web view is loaded) Dictate and the Hex key
 say "Not enough memory to dictate here" in one line with **Open Hex** and ✕
 instead, and nothing opens unless Open Hex is tapped (`KeyboardDictationBlock`);
-Dictate works again by itself once there is room. Audio never leaves the iPhone. From iOS 26 Hex
+Dictate works again by itself once there is room. Audio stays on the iPhone by default. From iOS 26 Hex
 never asks for Speech Recognition access: that permission covers `SFSpeechRecognizer`,
 which Hex uses only before iOS 26, and `SpeechAnalyzer` runs without it in the app and
 the keyboard alike (a TestFlight tester who turned it off dictated, iOS 27.0.1, build 51).
 Before iOS 26 Hex asks for it as it gets `SFSpeechRecognizer` ready (setup, or Set up),
 never at a launch by itself.
+
+## Astra dictation
+
+Private builds with a configured relay offer **Settings › Labs › Dictation › Astra dictation**.
+It starts off. Turning it on requires confirmation, then an HTTPS GET that checks the
+phone's identity with the relay. That check contains no audio. If it fails, the switch
+stays off. Turn it off to keep subsequent dictations local. An upload already made
+cannot be recalled.
+
+Start and stop a short recording manually in the app, the keyboard or a warm session.
+Jex sends only the final mono 16 kHz PCM16 samples and the style choice through the
+private server to OpenAI. Plain dictation uses punctuation. Verbatim asks for
+`[pause]` and `[laughs]`. Existing local correction, style and translation steps
+still apply. No typing context, vocabulary or live partials go with the recording.
+The relay accepts one request at a time and six per minute. A timeout, empty result
+or relay error uses the local engine without a retry. A failed request may already
+have sent audio.
+
+Incognito, protected fields, missing Full Access in the keyboard, automatic starts,
+cold handoffs, recovered recordings, shortcuts and recordings over 30 seconds stay
+local. The keyboard requires the same identified document at start and stop.
+Older App Group commands have no permission to upload.
+
+### Private build configuration
+
+Follow the [relay setup and verification guide](../relay/README.md) to run your own server.
+
+The relay processes samples in memory. A proxy may save recordings or transcripts
+in logs and temporary files, including error messages that quote input. Proxy
+retention varies by installation. Deleting the iPhone capture does not remove
+server copies. The personal setup uses a phone allowlist and explicitly accepts
+proxy logging. To require local-only speech, leave the Lab off.
+
+Provide the ignored
+`ios/HEXShared/JexDictationRelay.plist` to XcodeGen. Its only entry is a string
+`Endpoint` containing the relay's HTTPS tailnet URL ending in `/v1/dictate`. Both
+the app and extension need this resource. It contains no key or other credentials.
+Omit it to hide the Lab and disable the entire path. Run `AstraDictationTests`
+with synthetic audio. The standalone Mac smoke test in `ios/scripts` is separate
+from the app and uses synthesized speech only.
 
 ## Warm session (`Off`, `5m`, `15m`, `1h`)
 

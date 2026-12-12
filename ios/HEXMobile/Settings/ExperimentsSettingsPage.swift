@@ -9,6 +9,9 @@ struct ExperimentsSettingsPage: View {
     @State private var revision = 0
     @State private var cleanupAvailability = AppleIntelligenceCleanupAvailability.current
     @State private var adaptiveTouchStatus = AdaptiveTouchStatus.sessionOnly
+    @State private var checkingAstra = false
+    @State private var astraUnavailable = false
+    @State private var confirmingAstra = false
     @State private var confirmingTouchReset = false
 
     private func toggleBinding(_ get: @escaping () -> Bool, _ set: @escaping (Bool) -> Void) -> Binding<Bool> {
@@ -80,6 +83,41 @@ struct ExperimentsSettingsPage: View {
         SettingsSectionHeader(title: "Dictation")
 
         SettingsCard {
+            if AstraDictation.endpoint != nil {
+                SettingsToggleRow(
+                    title: String(localized: "Astra dictation"),
+                    detail: checkingAstra ? String(localized: "Checking the private server…") : String(localized: "Send short recordings through your private server to OpenAI. Verbatim marks pauses and laughter. Falls back to this iPhone."),
+                    isOn: toggleBinding({ AstraDictation().isEnabled }, { on in
+                        if on { confirmingAstra = true } else { AstraDictation().isEnabled = false }
+                    })
+                )
+                .disabled(checkingAstra)
+                .task(id: checkingAstra) {
+                    guard checkingAstra else { return }
+                    let ready = await AstraDictation().ready()
+                    guard !Task.isCancelled else { return }
+                    checkingAstra = false
+                    if ready {
+                        AstraDictation().isEnabled = true
+                        revision += 1
+                    } else {
+                        astraUnavailable = true
+                    }
+                }
+                .alert("Can’t reach your private server", isPresented: $astraUnavailable) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text("Check Tailscale and try again. Dictation is still on this iPhone.")
+                }
+                .alert("Send dictation audio to OpenAI?", isPresented: $confirmingAstra) {
+                    Button("Cancel", role: .cancel) {}
+                    Button("Turn On") { checkingAstra = true }
+                } message: {
+                    Text("Manual dictations up to 30 seconds go through your private server to OpenAI. Your proxy may save audio or transcripts in logs or temporary files, even if dictation fails. Incognito keeps audio on this iPhone.")
+                }
+                SettingsDivider()
+            }
+
             SettingsToggleRow(
                 title: String(localized: "Voice isolation"),
                 detail: String(localized: "Lets Mic Mode in Control Center isolate your voice. Other audio may go quiet, and Bluetooth headphones may drop to call quality while you dictate."),

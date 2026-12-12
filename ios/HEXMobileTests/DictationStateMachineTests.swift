@@ -100,6 +100,66 @@ final class DictationStateMachineTests: XCTestCase {
         defaults.removePersistentDomain(forName: suiteName)
     }
 
+    func testAstraManualAndWarmCaptureRespectConsentAndFallback() async throws {
+        let audio = StateTestAudioManager()
+        let local = StateTestTranscriber()
+        let bridge = KeyboardBridge(defaults: defaults)
+        var astra = AstraDictation(defaults: defaults, relay: URL(string: "https://relay.example.ts.net/v1/dictate"))
+        var requests = 0
+        astra.transport = { _ in
+            requests += 1
+            if requests == 2 { throw URLError(.timedOut) }
+            return Data(#"{"text":"lighthouse"}"#.utf8)
+        }
+        astra.isEnabled = true
+        let controller = DictationController(
+            audio: audio, keyboardBridge: bridge, astra: astra, transcriber: local,
+            transcriberFactory: { local }, autoPrepareOnInit: false
+        )
+        func waitFor(_ phase: DictationController.Phase) async throws {
+            for _ in 0..<100 {
+                if controller.phase == phase { return }
+                try await settle()
+            }
+            XCTFail("Dictation did not reach the expected phase")
+        }
+        controller.prepareModel()
+        try await waitFor(.ready)
+
+        func finishSample(job: String? = nil, permit: Bool = true) async throws {
+            try await waitFor(.recording)
+            let url = try XCTUnwrap(audio.createdCaptures.last?.url)
+            let writer = try KeyboardPCMFile(url: url, inputSampleRate: 16_000)
+            writer.append(Data(repeating: 7, count: 32_000))
+            _ = try writer.finish()
+            if let job {
+                bridge.send(.stop, jobID: job, allowsAstra: permit)
+                controller.processPendingKeyboardCommandForTesting()
+            } else {
+                controller.finishFromApp()
+            }
+            try await waitFor(.ready)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        }
+
+        controller.performPrimaryAction()
+        try await finishSample()
+        XCTAssertTrue(controller.transcript.lowercased().contains("lighthouse"))
+        controller.performPrimaryAction()
+        try await finishSample()
+        XCTAssertTrue(controller.transcript.lowercased().contains("verified"))
+        XCTAssertEqual(requests, 2)
+        for (start, stop) in [(true, false), (false, true), (true, true)] {
+            let job = UUID().uuidString
+            bridge.send(.start, jobID: job, allowsAstra: start)
+            controller.processPendingKeyboardCommandForTesting()
+            try await finishSample(job: job, permit: stop)
+            XCTAssertTrue(controller.transcript.lowercased().contains(start && stop ? "lighthouse" : "verified"))
+        }
+        XCTAssertEqual(requests, 3)
+        controller.endWarmSession()
+    }
+
     // MARK: - DictationController.KeepaliveBackoff
 
     func testKeepaliveBackoffDoublesUpToCapAndResetsAfterSteadyUptime() {

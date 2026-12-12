@@ -90,8 +90,8 @@ targets:
                 - hexwords
               public.mime-type:
                 - application/vnd.anomaly.hex-words+json
-        NSMicrophoneUsageDescription: Jex turns what you say into text on this iPhone. Audio never leaves it and is deleted once it's transcribed.
-        NSSpeechRecognitionUsageDescription: Jex uses Apple's on-device speech recognition to turn what you say into text. Nothing you say is sent to a server.
+        NSMicrophoneUsageDescription: Jex transcribes on this iPhone by default. Optional Astra dictation sends audio to OpenAI through your private server.
+        NSSpeechRecognitionUsageDescription: Jex uses Apple's on-device speech recognition for local dictation.
         NSSupportsLiveActivities: true
         ITSAppUsesNonExemptEncryption: false
         UIBackgroundModes:
@@ -164,8 +164,8 @@ targets:
       path: HEXKeyboard/Info.plist
       properties:
         CFBundleDisplayName: Jex
-        NSMicrophoneUsageDescription: Jex turns what you say into text on this iPhone. Audio never leaves it and is deleted once it's transcribed.
-        NSSpeechRecognitionUsageDescription: Jex uses Apple's on-device speech recognition to turn what you say into text. Nothing you say is sent to a server.
+        NSMicrophoneUsageDescription: Jex transcribes on this iPhone by default. Optional Astra dictation sends audio to OpenAI through your private server.
+        NSSpeechRecognitionUsageDescription: Jex uses Apple's on-device speech recognition for local dictation.
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
@@ -296,8 +296,8 @@ targets:
                 - hexwords
               public.mime-type:
                 - application/vnd.anomaly.hex-words+json
-        NSMicrophoneUsageDescription: Jex turns what you say into text on this iPhone. Audio never leaves it and is deleted once it's transcribed.
-        NSSpeechRecognitionUsageDescription: Jex uses Apple's on-device speech recognition to turn what you say into text. Nothing you say is sent to a server.
+        NSMicrophoneUsageDescription: Jex transcribes on this iPhone by default. Optional Astra dictation sends audio to OpenAI through your private server.
+        NSSpeechRecognitionUsageDescription: Jex uses Apple's on-device speech recognition for local dictation.
         NSSupportsLiveActivities: true
         ITSAppUsesNonExemptEncryption: false
         UIBackgroundModes:
@@ -351,8 +351,8 @@ targets:
       path: HEXResearchKeyboard/Info.plist
       properties:
         CFBundleDisplayName: Hex Research Keyboard
-        NSMicrophoneUsageDescription: Jex turns what you say into text on this iPhone. Audio never leaves it and is deleted once it's transcribed.
-        NSSpeechRecognitionUsageDescription: Jex uses Apple's on-device speech recognition to turn what you say into text. Nothing you say is sent to a server.
+        NSMicrophoneUsageDescription: Jex transcribes on this iPhone by default. Optional Astra dictation sends audio to OpenAI through your private server.
+        NSSpeechRecognitionUsageDescription: Jex uses Apple's on-device speech recognition for local dictation.
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:

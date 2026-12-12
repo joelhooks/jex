@@ -574,7 +574,7 @@ struct ContentView: View {
 
                 Button {
                     withAnimation(HexMotion.stageAnimation(reduceMotion: reduceMotion)) {
-                        dictation.finishRecording()
+                        dictation.finishFromApp()
                     }
                 } label: {
                     Text("Done")
@@ -817,7 +817,7 @@ struct ContentView: View {
 
                                     Button {
                                         withAnimation(HexMotion.stageAnimation(reduceMotion: reduceMotion)) {
-                                            dictation.finishRecording()
+                                            dictation.finishFromApp()
                                         }
                                     } label: {
                                         Text("Done")

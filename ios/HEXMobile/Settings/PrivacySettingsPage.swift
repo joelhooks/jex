@@ -14,7 +14,7 @@ struct PrivacySettingsPage: View {
             HStack(spacing: 7) {
                 Image(systemName: "lock.fill")
                     .font(.caption.weight(.medium))
-                Text("Everything stays on this iPhone")
+                Text("Typing data stays on this iPhone")
                     .font(.subheadline)
             }
             .foregroundStyle(HexTheme.textMuted)
@@ -78,10 +78,21 @@ struct PrivacySettingsPage: View {
                 }
             }
 
+            if AstraDictation.endpoint != nil {
+                SettingsSectionHeader(title: "Astra dictation")
+                Text(AstraDictation().isEnabled
+                     ? String(localized: "On in Labs. Short dictations go through your private server to OpenAI. Incognito keeps them on this iPhone.")
+                     : String(localized: "Off in Labs. Dictation stays on this iPhone."))
+                    .font(.footnote)
+                    .foregroundStyle(HexTheme.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+            }
+
             // What Send feedback sends, and when (FeedbackForm; the website's policy says the same).
             if Feedback.isAvailable {
                 SettingsSectionHeader(title: "Feedback")
-                Text("Jex sends nothing unless you tap Send in Send feedback. The form lists exactly what goes with it. Your dictations, what you type and what Jex learned are never included.")
+                Text("Feedback is sent only when you tap Send. It excludes dictations, typing and learned words.")
                     .font(.footnote)
                     .foregroundStyle(HexTheme.textMuted)
                     .fixedSize(horizontal: false, vertical: true)

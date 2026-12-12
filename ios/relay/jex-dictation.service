@@ -1,0 +1,30 @@
+[Unit]
+Description=Private Jex dictation relay
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=jexrelay
+Group=jexrelay
+WorkingDirectory=/opt/jex-relay
+EnvironmentFile=/etc/jex-dictation/relay.env
+LoadCredential=tls-cert:/etc/jex-dictation/tls-cert
+LoadCredential=tls-key:/etc/jex-dictation/tls-key
+LoadCredentialEncrypted=proxy-client:/etc/credstore.encrypted/jex-relay-proxy-client
+ExecStartPre=/opt/jex-relay/node/bin/node /opt/jex-relay/relay.mjs preflight
+ExecStart=/opt/jex-relay/node/bin/node /opt/jex-relay/relay.mjs
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateDevices=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target

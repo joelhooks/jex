@@ -535,7 +535,14 @@ nonisolated final class FootprintPeak: @unchecked Sendable {
 /// recognition exactly as before (`KeyboardSpeech`). Returns the engine's name with the text.
 @available(iOS 26.0, *)
 enum KeyboardTranscription {
-    static func transcribe(_ url: URL, hints: [String], audioSeconds: Double) async throws -> (String, SpeechLanguage, String) {
+    static func transcribe(_ url: URL, hints: [String], audioSeconds: Double, astra: String? = nil) async throws -> (String, SpeechLanguage, String) {
+        if let astra {
+            let settings = LanguageSettings()
+            let locale = settings.effectiveDictationLanguage ?? settings.wantedDictationLanguage() ?? "en-US"
+            let language = SpeechLanguage(locale: Locale(identifier: locale), module: .speech)
+            noteLanguage(language)
+            return (astra, language, "Astra")
+        }
         if CohereNanoSettings().isEnabled,
            let cohere = await KeyboardCohereNano.shared.transcribe(url, audioSeconds: audioSeconds) {
             noteLanguage(cohere.language)

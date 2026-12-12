@@ -18,6 +18,8 @@ final class KeyboardLocalDictation {
         let document: UUID?
         var preferences: DictationPipeline.Preferences
         var interrupted = false
+        var startedWithAstra = false
+        var stoppedWithAstra = false
         /// The finished recording's file name and length, once it stopped.
         var recording: (fileName: String, seconds: TimeInterval)?
         /// Where the recording stopped when the keyboard closed during it.
@@ -264,6 +266,7 @@ final class KeyboardLocalDictation {
     static let armedTimeout: TimeInterval = 3
     /// Learn how I type's dictation fixes, read when a dictation starts; empty while off.
     var corrections: () -> [DictationCorrection] = { [] }
+    var allowsAstra: () -> Bool = { false }
     /// The field the keyboard is in, read when a dictation starts.
     var currentDocument: () -> UUID? = { nil }
 
@@ -584,6 +587,7 @@ final class KeyboardLocalDictation {
             corrections: corrections()
         )
         let job = Job(id: jobID, document: currentDocument(), preferences: preferences)
+        job.startedWithAstra = !armed && allowsAstra() && job.document != nil
         let timeline = CaptureTimeline(
             pressedAt: min(pressedAt ?? requestedTime, requestedTime),
             requestedAt: requestedTime
@@ -839,6 +843,7 @@ final class KeyboardLocalDictation {
 
     func stop() {
         guard case .active(var state) = session else { return }
+        state.job.stoppedWithAstra = state.job.startedWithAstra && allowsAstra()
         switch state.resources {
         case .awaitingAudioSession, .awaitingPage, .awaitingFirstAudio:
             guard !state.stopRequested else { return }
@@ -1149,7 +1154,17 @@ final class KeyboardLocalDictation {
             defer { Self.transcribingJobs.remove(job.id) }
             let started = Date()
             do {
-                let (heard, language, engine) = try await KeyboardTranscription.transcribe(url, hints: hints, audioSeconds: seconds)
+                let remote = try await AstraDictation().transcript(
+                    file: url, seconds: seconds, verbatim: preferences.style == .verbatim,
+                    allowed: {
+                        guard let self, job.stoppedWithAstra, !job.interrupted, self.session.job === job,
+                              self.currentDocument() == job.document else { return false }
+                        return self.allowsAstra()
+                    }
+                )
+                let (heard, language, engine) = try await KeyboardTranscription.transcribe(
+                    url, hints: hints, audioSeconds: seconds, astra: remote
+                )
                 // A recording left for the next keyboard stays until its text is held.
                 if !job.interrupted { try? FileManager.default.removeItem(at: url) }
                 let locale = language.identifier

@@ -21,3 +21,4 @@ __pycache__/
 /.render
 /captures
 /ios/scripts/.build-german-capitals/
+/ios/HEXShared/JexDictationRelay.plist

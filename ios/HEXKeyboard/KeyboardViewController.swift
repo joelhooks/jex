@@ -73,6 +73,15 @@ final class KeyboardViewController: UIInputViewController {
     /// This appearance hasn't yet checked Settings › Keyboard › Auto-start, which waits until
     /// its keys are up (and UIKit has named the field).
     private var autoStartPending = false
+    private var autoStarting = false
+    private var astraWarmJob: (id: String, document: UUID)?
+    private var allowsAstra: Bool {
+        guard !autoStarting, isShown, AstraDictation().maySend else { return false }
+        return AstraDictation.permitsField(
+            fullAccess: hasFullAccess, secure: textDocumentProxy.isSecureTextEntry,
+            content: textDocumentProxy.textContentType, keyboard: textDocumentProxy.keyboardType
+        )
+    }
     private let switchGuess = KeyboardSwitchGuessStore()
     /// Notes when the field's app goes to the background, for `KeyboardSwitchGuess`; one per process.
     private static let hostLeaveObserver: NSObjectProtocol = NotificationCenter.default.addObserver(
@@ -248,6 +257,8 @@ final class KeyboardViewController: UIInputViewController {
               viewModel.stagePhase == .idle,
               !KeyboardFieldRouting.route(for: textDocumentProxy.keyboardType).field.isNumberPad
         else { return }
+        autoStarting = true
+        defer { autoStarting = false }
         switch viewModel.route {
         case .warm:
             startWarmDictation()
@@ -261,6 +272,7 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         bridge.recordKeyboardHidden(at: Date().timeIntervalSince1970)
+        astraWarmJob = nil
         switchGuess.keyboardHid(in: currentDocument, at: Date().timeIntervalSince1970)
         KeyboardNeuralLM.shared.clearPrefetch()
         autoStartPending = false
@@ -704,6 +716,7 @@ final class KeyboardViewController: UIInputViewController {
             let language = LanguageLearning.dictationCode(LanguageSettings().effectiveDictationLanguage)
             return TypingJournal.sharedIfEnabled()?.dictationCorrections(language: language) ?? []
         }
+        localDictation.allowsAstra = { [weak self] in self?.allowsAstra == true }
         localDictation.currentDocument = { [weak self] in self?.currentDocument }
         localDictation.liveText = viewModel.liveText
         localDictation.onPhaseChange = { [weak self] in
@@ -1432,7 +1445,8 @@ final class KeyboardViewController: UIInputViewController {
             now: now,
             animated: true
         )
-        bridge.send(.start, jobID: jobID, style: viewModel.style, sentAt: now)
+        astraWarmJob = allowsAstra ? currentDocument.map { (jobID, $0) } : nil
+        bridge.send(.start, jobID: jobID, style: viewModel.style, allowsAstra: astraWarmJob != nil, sentAt: now)
     }
 
     private func stopWarmDictation() {
@@ -1444,7 +1458,9 @@ final class KeyboardViewController: UIInputViewController {
             now: now,
             animated: true
         )
-        bridge.send(.stop, jobID: jobID, style: viewModel.style, sentAt: now)
+        let permitted = astraWarmJob?.id == jobID && astraWarmJob?.document == currentDocument && allowsAstra
+        astraWarmJob = nil
+        bridge.send(.stop, jobID: jobID, style: viewModel.style, allowsAstra: permitted, sentAt: now)
     }
 
     private func cancelWarmDictation() {

@@ -55,12 +55,14 @@ nonisolated struct KeyboardCommand: Codable, Equatable, Sendable {
     let jobID: String
     let style: DictationStyle
     let sentAt: TimeInterval
+    let allowsAstra: Bool?
 
     init(
         id: String = UUID().uuidString,
         kind: KeyboardCommandKind,
         jobID: String,
         style: DictationStyle = .polished,
+        allowsAstra: Bool? = nil,
         sentAt: TimeInterval = Date().timeIntervalSince1970
     ) {
         self.id = id
@@ -68,6 +70,7 @@ nonisolated struct KeyboardCommand: Codable, Equatable, Sendable {
         self.jobID = jobID
         self.style = style
         self.sentAt = sentAt
+        self.allowsAstra = allowsAstra
     }
 }
 
@@ -552,12 +555,14 @@ struct KeyboardBridge {
         _ kind: KeyboardCommandKind,
         jobID: String,
         style: DictationStyle? = nil,
+        allowsAstra: Bool? = nil,
         sentAt: TimeInterval = Date().timeIntervalSince1970
     ) {
         let command = KeyboardCommand(
             kind: kind,
             jobID: jobID,
             style: style ?? self.style,
+            allowsAstra: allowsAstra,
             sentAt: sentAt
         )
         guard let data = try? encoder.encode(command) else { return }

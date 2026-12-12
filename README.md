@@ -5,6 +5,21 @@ Jex is an iOS keyboard fork of [anomalyco/hex](https://github.com/anomalyco/hex)
 > **No third-party weights or binaries are distributed in this repository.**
 > Jex builds and runs out of the box on Hex's built-in typing model and on-device speech models. If you want the optional neural next-word/context LSTM (`jex-lm.bin`), see [Optional neural language model](#3-optional-neural-language-model-jex-lmbin) below for how to extract and convert it yourself from a signed Gboard Android APK.
 
+## Optional Astra dictation
+
+I use this as a personal keyboard. The source is here so you can build your
+own version. The default build keeps dictation on your iPhone.
+
+My **Settings → Labs → Dictation → Astra dictation** switch sends short
+recordings over Tailscale to a relay I run, then through CLIProxyAPI to
+OpenAI. Astra hears the original audio. In Verbatim mode it can mark pauses
+and laughter. If the server is unavailable, Jex uses local speech recognition.
+
+[Set up your own relay and enable the Lab](ios/relay/README.md). The example
+includes the server, tests and systemd unit. You supply your own private
+endpoint, model access and signing. The switch stays hidden until you
+configure a relay. Proxy logs can contain recordings or transcripts.
+
 ## What Jex adds over upstream Hex iOS
 
 - **Gboard-style key hints** on English QWERTY letter keys (`1–0`, `@#$%&-():`, `"' ,.!?/`), with long-press callouts opening directly on the hint.
